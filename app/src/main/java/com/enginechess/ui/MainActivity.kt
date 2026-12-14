@@ -1,10 +1,14 @@
 package com.enginechess.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -27,6 +31,10 @@ class MainActivity : Activity() {
     private lateinit var startBtn: TextView
     private lateinit var statusTv: TextView
     private lateinit var levelTv: TextView
+    private lateinit var chip: TextView
+    private lateinit var lastCard: LinearLayout
+    private lateinit var lastBoard: BoardPreviewView
+    private lateinit var lastInfo: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +57,16 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateStart()
+        refreshLast()
+    }
+
+    private fun refreshLast() {
+        val fen = prefs.lastFen
+        if (fen == null) { lastCard.visibility = View.GONE; return }
+        lastCard.visibility = View.VISIBLE
+        lastBoard.set(BoardPreviewView.fromFen(fen), prefs.lastBottomWhite, prefs.lastBest)
+        val side = if (fen.split(' ').getOrNull(1) == "b") "Black" else "White"
+        lastInfo.text = "$side to move  \u2022  best ${prefs.lastBest ?: "-"}\n${prefs.lastInfo}\n$fen"
     }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
@@ -186,6 +204,32 @@ class MainActivity : Activity() {
         }
         root.addView(statusTv)
 
+        // --- analisa terakhir (data nyata dari layanan)
+        lastCard = card()
+        label(lastCard, "LAST ANALYSIS")
+        lastBoard = BoardPreviewView(this)
+        lastCard.addView(lastBoard, LinearLayout.LayoutParams(dp(240), dp(240)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        lastInfo = TextView(this).apply { setTextColor(C_DIM); textSize = 13f; setPadding(0, dp(10), 0, dp(8)) }
+        lastCard.addView(lastInfo)
+        val lastRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        lastRow.addView(pill("Copy FEN") {
+            val fen = prefs.lastFen
+            if (fen != null) {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("FEN", fen))
+                Toast.makeText(this, "FEN copied", Toast.LENGTH_SHORT).show()
+            }
+        })
+        lastRow.addView(pill("Open in Lichess") {
+            val fen = prefs.lastFen
+            if (fen != null) {
+                val url = "https://lichess.org/analysis/" + Uri.encode(fen.replace(' ', '_'), "/_-")
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+            }
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        lastCard.addView(lastRow)
+        refreshLast()
+
         // --- How to use / Advanced
         expandable("How to use", """
             1. Tap Start and enable "Engine Chess" in Accessibility settings (one time).
@@ -241,6 +285,10 @@ class MainActivity : Activity() {
 
     private fun updateStart() {
         val svc = EngineChessService.instance
+        val on = serviceEnabled() && svc != null
+        chip.text = if (on) "\u25CF  Service on" else "\u25CB  Service off"
+        chip.setTextColor(if (on) 0xFF08130F.toInt() else C_TEXT)
+        chip.background = roundBg(if (on) C_ACCENT else C_BTN, dp(16).toFloat())
         when {
             !serviceEnabled() -> { startBtn.text = "▶  Start"; statusTv.text = "Step 1: enable Engine Chess in Accessibility settings." }
             svc == null -> { startBtn.text = "▶  Start"; statusTv.text = "Service starting... tap Start again in a moment." }

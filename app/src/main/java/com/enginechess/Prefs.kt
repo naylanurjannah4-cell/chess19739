@@ -59,9 +59,25 @@ class Prefs(ctx: Context) {
             if (v == null) remove("area") else putString("area", v.joinToString(","))
         }.apply()
 
-    companion object {
-        fun speedMs(speed: Int) = intArrayOf(300, 1000, 2500, 8000)[speed.coerceIn(0, 3)]
+    /** Analisa terakhir (untuk layar utama): FEN, langkah terbaik, ringkasan, sisi bawah papan. */
+    var lastFen: String?
+        get() = sp.getString("lastFen", null)
+        set(v) = sp.edit().putString("lastFen", v).apply()
+    var lastBest: String?
+        get() = sp.getString("lastBest", null)
+        set(v) = sp.edit().putString("lastBest", v).apply()
+    var lastInfo: String
+        get() = sp.getString("lastInfo", "") ?: ""
+        set(v) = sp.edit().putString("lastInfo", v).apply()
+    var lastBottomWhite: Boolean
+        get() = sp.getBoolean("lastBottomWhite", true)
+        set(v) = sp.edit().putBoolean("lastBottomWhite", v).apply()
 
+    var previewOpen: Boolean
+        get() = sp.getBoolean("previewOpen", false)
+        set(v) = sp.edit().putBoolean("previewOpen", v).apply()
+
+    companion object {
         fun levelName(elo: Int) = when {
             elo >= 2850 -> "Stockfish max"
             elo >= 2500 -> "Grandmaster"

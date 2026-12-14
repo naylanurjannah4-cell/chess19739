@@ -7,7 +7,7 @@ import kotlin.math.abs
  * Piksel dalam format ARGB Int, urutan baris demi baris.
  */
 
-class BoardBox(val x: Int, val y: Int, val size: Int) {
+class BoardBox(val x: Int, val y: Int, val size: Int, val ca: Int = 0, val cb: Int = 0) {
     override fun toString() = "BoardBox(x=$x, y=$y, size=$size)"
 }
 
@@ -26,7 +26,7 @@ object BoardDetector {
     var debug = false
 
     /** region = [x0, y0, x1, y1] (x1,y1 eksklusif) bila pengguna menentukan Area manual. */
-    fun detect(px: IntArray, w: Int, h: Int, region: IntArray? = null): BoardBox? {
+    fun detect(px: IntArray, w: Int, h: Int, region: IntArray? = null, hint: BoardBox? = null): BoardBox? {
         val rx0 = (region?.get(0) ?: 0).coerceIn(0, w - 1)
         val ry0 = (region?.get(1) ?: 0).coerceIn(0, h - 1)
         val rx1 = (region?.get(2) ?: w).coerceIn(rx0 + 1, w)
@@ -35,6 +35,26 @@ object BoardDetector {
         val rh = ry1 - ry0
         if (rw < 64 || rh < 64) return null
         val k = maxOf(1, rw / 360)
+
+        // Jalur cepat: papan masih di tempat yang sama dengan analisa sebelumnya
+        if (hint != null && hint.ca != 0) {
+            val m = 6
+            val hb = locate(
+                px, w,
+                maxOf(rx0, hint.x - m), maxOf(ry0, hint.y - m),
+                minOf(rx1, hint.x + hint.size + m), minOf(ry1, hint.y + hint.size + m),
+                1, hint.ca, hint.cb
+            )
+            if (hb != null) {
+                val bw = hb[2] - hb[0]
+                val bh = hb[3] - hb[1]
+                if (abs(bw - bh) <= 0.03f * maxOf(bw, bh) + 2) {
+                    val size = (bw + bh) / 2
+                    if (size >= 96 && checkerScore(px, w, hb[0], hb[1], size, hint.ca, hint.cb) >= 52)
+                        return BoardBox(hb[0], hb[1], size, hint.ca, hint.cb)
+                }
+            }
+        }
 
         val palette = dominantColors(px, w, rx0, ry0, rx1, ry1, k)
         if (debug) println("palette=" + palette.joinToString { Integer.toHexString(it and 0xFFFFFF) })
@@ -75,11 +95,11 @@ object BoardDetector {
             val bw = refined[2] - refined[0]
             val bh = refined[3] - refined[1]
             if (abs(bw - bh) <= 0.03f * maxOf(bw, bh) + 2) {
-                return BoardBox(refined[0], refined[1], (bw + bh) / 2)
+                return BoardBox(refined[0], refined[1], (bw + bh) / 2, bestA, bestB)
             }
         }
         val s = ((best[2] - best[0]) + (best[3] - best[1])) / 2
-        return BoardBox(best[0], best[1], s)
+        return BoardBox(best[0], best[1], s, bestA, bestB)
     }
 
     private fun dominantColors(px: IntArray, w: Int, x0: Int, y0: Int, x1: Int, y1: Int, k: Int): IntArray {
@@ -209,7 +229,46 @@ object BoardDetector {
 }
 
 /** Fitur satu petak: siluet biner 32x32 + kecerahan isi bidak. */
-class Cell(val sil: BooleanArray, val area: Int, val fill: Float)
+class Cell(
+    val sil: BooleanArray, val area: Int, val fill: Float, val hist: FloatArray = FloatArray(8),
+    /** goresan di dalam siluet (piksel yang jauh lebih gelap/terang dari isi) */
+    val detail: BooleanArray = BooleanArray(CellAnalyzer.N * CellAnalyzer.N)
+) {
+    val rows: IntArray = Bits.pack(sil)
+    val drows: IntArray = Bits.pack(detail)
+}
+
+/** Siluet 32x32 dipadatkan: satu Int per baris, supaya IoU cukup dengan operasi bit. */
+object Bits {
+    fun pack(sil: BooleanArray): IntArray {
+        val n = CellAnalyzer.N
+        return IntArray(n) { y ->
+            var v = 0
+            for (x in 0 until n) if (sil[y * n + x]) v = v or (1 shl x)
+            v
+        }
+    }
+
+    /** IoU terbaik untuk geseran -1..1 piksel pada kedua sumbu. */
+    fun iou(a: IntArray, b: IntArray, emptyIsOne: Boolean = false): Float {
+        val n = a.size
+        var best = 0f
+        for (dy in -1..1) for (dx in -1..1) {
+            var inter = 0
+            var uni = 0
+            for (y in 0 until n) {
+                val by = y + dy
+                val braw = if (by in 0 until n) b[by] else 0
+                val bs = if (dx >= 0) braw ushr dx else braw shl -dx
+                inter += Integer.bitCount(a[y] and bs)
+                uni += Integer.bitCount(a[y] or bs)
+            }
+            if (uni > 0) best = maxOf(best, inter.toFloat() / uni) else if (emptyIsOne) best = 1f
+        }
+        return best
+    }
+}
+
 
 object CellAnalyzer {
     const val N = 32
@@ -217,10 +276,17 @@ object CellAnalyzer {
     private const val MASK_TOL = 50
 
     fun analyze(px: IntArray, w: Int, h: Int, box: BoardBox, row: Int, col: Int): Cell {
-        val x0 = box.x + col * box.size / 8
-        val x1 = box.x + (col + 1) * box.size / 8
-        val y0 = box.y + row * box.size / 8
-        val y1 = box.y + (row + 1) * box.size / 8
+        val cx0 = box.x + col * box.size / 8
+        val cx1 = box.x + (col + 1) * box.size / 8
+        val cy0 = box.y + row * box.size / 8
+        val cy1 = box.y + (row + 1) * box.size / 8
+        // Sisakan tepi petak (1/20) supaya garis antar-petak / geseran kecil tidak terbaca sebagai bidak
+        val mx = (cx1 - cx0) / 20
+        val my = (cy1 - cy0) / 20
+        val x0 = cx0 + mx
+        val x1 = cx1 - mx
+        val y0 = cy0 + my
+        val y1 = cy1 - my
         val cw = x1 - x0
         val ch = y1 - y0
 
@@ -234,10 +300,10 @@ object CellAnalyzer {
                 val sx0 = x0 + i * cw / N
                 val sx1 = maxOf(sx0 + 1, x0 + (i + 1) * cw / N)
                 var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
-                for (y in sy0 until sy1) {
-                    if (y < 0 || y >= h) continue
-                    for (x in sx0 until sx1) {
-                        if (x < 0 || x >= w) continue
+                for (yy in sy0 until sy1) {
+                    val y = yy.coerceIn(0, h - 1)   // di luar gambar: ulangi piksel tepi (bukan hitam)
+                    for (xx in sx0 until sx1) {
+                        val x = xx.coerceIn(0, w - 1)
                         val c = px[y * w + x]
                         sr += Px.r(c); sg += Px.g(c); sb += Px.b(c); n++
                     }
@@ -263,7 +329,10 @@ object CellAnalyzer {
         val bgc = Px.pack((br / bn).toInt(), (bg / bn).toInt(), (bb / bn).toInt())
 
         // 3. topeng = piksel yang berbeda dari latar
-        val mask = BooleanArray(N * N) { Px.dist(col32[it], bgc) > MASK_TOL }
+        val mask = BooleanArray(N * N) {
+            val yy = it / N; val xx = it % N
+            yy in 1 until N - 1 && xx in 1 until N - 1 && Px.dist(col32[it], bgc) > MASK_TOL
+        }
 
         // 4. komponen terhubung terbesar (8 arah)
         val comp = IntArray(N * N)
@@ -286,7 +355,7 @@ object CellAnalyzer {
             }
             if (size > bestSize) { bestSize = size; bestId = id }
         }
-        if (bestSize < 12) return Cell(BooleanArray(N * N), 0, 0f)
+        if (bestSize < 12) return Cell(BooleanArray(N * N), 0, 0f, FloatArray(8))
         val body = BooleanArray(N * N) { comp[it] == bestId }
 
         // 5. isi lubang: apa pun yang tak terjangkau dari tepi tanpa melewati bidak
@@ -319,7 +388,17 @@ object CellAnalyzer {
         if (vals.isEmpty()) for (i in 0 until N * N) if (sil[i]) vals.add(lum32[i])
         vals.sort()
         val fill = if (vals.isEmpty()) 0f else vals[vals.size / 2]
-        return Cell(sil, area, fill)
+        // histogram kecerahan seluruh siluet (8 kotak), dipakai untuk menentukan warna bidak
+        val hist = FloatArray(8)
+        for (i in 0 until N * N) if (sil[i]) hist[(lum32[i].toInt() shr 5).coerceIn(0, 7)] += 1f
+        for (i in 0 until 8) hist[i] /= area
+        val med = run {
+            val all = ArrayList<Float>()
+            for (i in 0 until N * N) if (sil[i]) all.add(lum32[i])
+            all.sort(); if (all.isEmpty()) 0f else all[all.size / 2]
+        }
+        val detail = BooleanArray(N * N) { sil[it] && Math.abs(lum32[it] - med) > 45f }
+        return Cell(sil, area, fill, hist, detail)
     }
 
     private fun erode(s: BooleanArray): BooleanArray {
@@ -332,29 +411,94 @@ object CellAnalyzer {
     }
 }
 
-class Sample(val type: Char, val sil: BooleanArray)
+
+/** white/hist = null untuk templat format lama (tanpa info warna). */
+class Sample(
+    val type: Char, val sil: BooleanArray, val white: Boolean? = null, val hist: FloatArray? = null,
+    val detail: BooleanArray? = null
+) {
+    val rows: IntArray = Bits.pack(sil)
+    val drows: IntArray? = detail?.let { Bits.pack(it) }
+}
+
+/** Hasil pencocokan satu petak: jenis terbaik, skornya, jenis terbaik kedua, dan selisihnya. */
+class Match(val type: Char, val score: Float, val second: Char, val margin: Float)
 
 /** Kumpulan templat siluet bidak untuk satu tema bidak + ambang kecerahan putih/hitam. */
 class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
 
-    /** @return pasangan (huruf bidak huruf-besar, IoU) */
-    fun classify(c: Cell): Pair<Char, Float> {
-        var bestT = 'P'
-        var bestV = -1f
+    private val order = "PNBRQK"
+
+    fun match(c: Cell): Match {
+        val best = FloatArray(6) { -1f }
+        val bestDetail = FloatArray(6) { 0f }
         for (s in samples) {
-            val v = iou(c.sil, s.sil)
-            if (v > bestV) { bestV = v; bestT = s.type }
+            val i = order.indexOf(s.type)
+            if (i < 0) continue
+            val v = Bits.iou(c.rows, s.rows)
+            if (v > best[i]) {
+                best[i] = v
+                val sd = s.drows
+                bestDetail[i] = if (sd != null) Bits.iou(c.drows, sd, true) else 0f
+            }
         }
-        return Pair(bestT, bestV)
+        var b1 = 0
+        for (i in 1 until 6) if (best[i] > best[b1]) b1 = i
+        var b2 = if (b1 == 0) 1 else 0
+        for (i in 0 until 6) if (i != b1 && best[i] > best[b2]) b2 = i
+        var margin = best[b1] - best[b2]
+        // Dua jenis nyaris sama (mis. ratu vs raja): goresan di dalam siluet jadi penentu
+        if (margin < 0.08f && samples.firstOrNull()?.drows != null) {
+            val s1 = best[b1] + 0.5f * bestDetail[b1]
+            val s2 = best[b2] + 0.5f * bestDetail[b2]
+            if (s2 > s1) { val t = b1; b1 = b2; b2 = t }
+            margin = Math.abs(s1 - s2) / 1.5f
+        }
+        return Match(order[b1], best[b1], order[b2], margin)
+    }
+
+    fun classify(c: Cell): Pair<Char, Float> {
+        val m = match(c)
+        return Pair(m.type, m.score)
     }
 
     fun isWhite(c: Cell) = c.fill > lumThreshold
+
+    private fun histDist(a: FloatArray, b: FloatArray): Float {
+        var d = 0f
+        for (i in 0 until 8) d += Math.abs(a[i] - b[i])
+        return d
+    }
+
+    /**
+     * Warna bidak dengan membandingkan histogram kecerahan dengan templat JENIS YANG SAMA
+     * (putih vs hitam). Lebih andal daripada satu ambang karena detail tiap bidak berbeda.
+     * @return pasangan (putih?, keraguan 0..1; makin besar makin ragu)
+     */
+    fun colorOf(c: Cell, type: Char): Pair<Boolean, Float> {
+        var dw = Float.MAX_VALUE
+        var db = Float.MAX_VALUE
+        for (s in samples) {
+            if (s.type != type || s.white == null || s.hist == null) continue
+            val d = histDist(c.hist, s.hist)
+            if (s.white) { if (d < dw) dw = d } else { if (d < db) db = d }
+        }
+        if (dw == Float.MAX_VALUE || db == Float.MAX_VALUE) {
+            val white = isWhite(c)
+            return Pair(white, (1f - Math.abs(c.fill - lumThreshold) / 25f).coerceIn(0f, 1f))
+        }
+        val total = dw + db
+        val doubt = if (total <= 0f) 1f else (1f - Math.abs(dw - db) / total).coerceIn(0f, 1f)
+        return Pair(dw < db, doubt)
+    }
 
     fun serialize(): String {
         val sb = StringBuilder()
         sb.append("T ").append(lumThreshold).append('\n')
         for (s in samples) {
-            sb.append(s.type).append(' ')
+            sb.append(s.type)
+            if (s.white != null) sb.append(if (s.white) 'w' else 'b')
+            sb.append(' ')
             var i = 0
             while (i < s.sil.size) {
                 var v = 0
@@ -362,29 +506,26 @@ class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
                 sb.append("0123456789abcdef"[v])
                 i += 4
             }
+            if (s.detail != null) {
+                sb.append(' ')
+                var j = 0
+                while (j < s.detail.size) {
+                    var v = 0
+                    for (b in 0 until 4) if (s.detail[j + b]) v = v or (1 shl b)
+                    sb.append("0123456789abcdef"[v])
+                    j += 4
+                }
+            }
+            if (s.hist != null) {
+                sb.append(' ')
+                sb.append(s.hist.joinToString(",") { Math.round(it * 1000f).toString() })
+            }
             sb.append('\n')
         }
         return sb.toString()
     }
 
     companion object {
-        private fun iou(a: BooleanArray, b: BooleanArray): Float {
-            val n = CellAnalyzer.N
-            var best = 0f
-            for (dy in -1..1) for (dx in -1..1) {
-                var inter = 0; var uni = 0
-                for (y in 0 until n) for (x in 0 until n) {
-                    val av = a[y * n + x]
-                    val bx = x + dx; val by = y + dy
-                    val bv = bx in 0 until n && by in 0 until n && b[by * n + bx]
-                    if (av && bv) inter++
-                    if (av || bv) uni++
-                }
-                if (uni > 0) best = maxOf(best, inter.toFloat() / uni)
-            }
-            return best
-        }
-
         fun parse(text: String): TemplateSet? {
             val lines = text.lines().filter { it.isNotBlank() }
             if (lines.size < 7 || !lines[0].startsWith("T ")) return null
@@ -392,14 +533,33 @@ class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
             val out = ArrayList<Sample>()
             for (l in lines.drop(1)) {
                 val parts = l.trim().split(' ')
-                if (parts.size != 2 || parts[1].length * 4 != CellAnalyzer.N * CellAnalyzer.N) return null
-                val sil = BooleanArray(CellAnalyzer.N * CellAnalyzer.N)
-                for ((ci, ch) in parts[1].withIndex()) {
-                    val v = Character.digit(ch, 16)
-                    if (v < 0) return null
-                    for (b in 0 until 4) sil[ci * 4 + b] = (v shr b) and 1 == 1
+                if (parts.size !in 2..4 || parts[1].length * 4 != CellAnalyzer.N * CellAnalyzer.N) return null
+                val type = parts[0][0]
+                if ("PNBRQK".indexOf(type) < 0) return null
+                val white: Boolean? = when (parts[0].getOrNull(1)) { 'w' -> true; 'b' -> false; else -> null }
+                fun unhex(t: String): BooleanArray? {
+                    val a = BooleanArray(CellAnalyzer.N * CellAnalyzer.N)
+                    for ((ci, ch) in t.withIndex()) {
+                        val v = Character.digit(ch, 16)
+                        if (v < 0 || ci * 4 + 3 >= a.size) return null
+                        for (b in 0 until 4) a[ci * 4 + b] = (v shr b) and 1 == 1
+                    }
+                    return a
                 }
-                out.add(Sample(parts[0][0], sil))
+                val sil = unhex(parts[1]) ?: return null
+                var hist: FloatArray? = null
+                var detail: BooleanArray? = null
+                for (extra in parts.drop(2)) {
+                    if (',' in extra) {
+                        val hv = extra.split(',').mapNotNull { it.toIntOrNull() }
+                        if (hv.size != 8) return null
+                        hist = FloatArray(8) { hv[it] / 1000f }
+                    } else {
+                        if (extra.length * 4 != CellAnalyzer.N * CellAnalyzer.N) return null
+                        detail = unhex(extra) ?: return null
+                    }
+                }
+                out.add(Sample(type, sil, if (hist != null) white else null, hist, detail))
             }
             return TemplateSet(out, thr)
         }
@@ -430,7 +590,7 @@ class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
                     continue
                 }
                 if (cell.area < CellAnalyzer.EMPTY_AREA) return null
-                samples.add(Sample(expected, cell.sil))
+                samples.add(Sample(expected, cell.sil, rank <= 1, cell.hist, cell.detail))
                 if (rank <= 1) wf.add(cell.fill) else bf.add(cell.fill)
             }
             wf.sort(); bf.sort()
@@ -442,11 +602,16 @@ class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
     }
 }
 
+/** Alternatif bacaan untuk petak yang meragukan (dipakai untuk memperbaiki posisi tak sah). */
+class Alt(val rank: Int, val file: Int, val piece: Char, val doubt: Float)
+
 class Reading(
     val box: BoardBox,
     /** [rank 0..7][file 0..7], rank 0 = baris pertama catur; ' ' = kosong; huruf besar = putih */
     val squares: Array<CharArray>,
-    val lowConfidence: Int
+    val lowConfidence: Int,
+    /** petak meragukan, paling meragukan dulu */
+    val alts: List<Alt> = emptyList()
 )
 
 object PositionReader {
@@ -455,15 +620,27 @@ object PositionReader {
 
     fun read(cells: Array<Array<Cell>>, box: BoardBox, t: TemplateSet, bottomWhite: Boolean): Reading {
         val squares = Array(8) { CharArray(8) { ' ' } }
+        val alts = ArrayList<Alt>()
         var low = 0
         for (r in 0 until 8) for (c in 0 until 8) {
             val cell = cells[r][c]
             if (cell.area < CellAnalyzer.EMPTY_AREA) continue
-            val (type, score) = t.classify(cell)
-            if (score < 0.6f) low++
+            val m = t.match(cell)
+            val (white, cDoubt) = t.colorOf(cell, m.type)
             val sq = TemplateSet.squareOf(r, c, bottomWhite)
-            squares[sq[0]][sq[1]] = if (t.isWhite(cell)) type else type.lowercaseChar()
+            val ch = if (white) m.type else m.type.lowercaseChar()
+            squares[sq[0]][sq[1]] = ch
+            val typeDoubt = 0.08f - m.margin                              // > 0 bila dua jenis hampir sama
+            if (m.score < 0.6f || typeDoubt > 0f || cDoubt > 0.6f) low++
+            if (typeDoubt > 0f || m.score < 0.6f) {
+                val alt = if (white) m.second else m.second.lowercaseChar()
+                alts.add(Alt(sq[0], sq[1], alt, maxOf(typeDoubt, 0.001f) + (0.6f - m.score).coerceAtLeast(0f)))
+            }
+            if (cDoubt > 0.6f) {
+                alts.add(Alt(sq[0], sq[1], if (white) m.type.lowercaseChar() else m.type, (cDoubt - 0.6f)))
+            }
         }
-        return Reading(box, squares, low)
+        alts.sortByDescending { it.doubt }
+        return Reading(box, squares, low, alts.take(8))
     }
 }

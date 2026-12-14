@@ -21,6 +21,28 @@ Fungsi yang sama dengan video contoh:
 
 Tambahan (belum ada di video): tombol **Calibrate** supaya app bisa belajar tema bidak apa pun.
 
+## Pembaruan v1.1
+
+- **Deteksi lebih akurat:** tepi petak diabaikan (garis antar-petak tidak lagi terbaca bidak), warna bidak
+  ditentukan dengan membandingkan histogram kecerahan dengan templat jenis yang sama, ratu/raja dibedakan
+  lewat goresan detail. Diuji pada tema papan lain (hijau, cokelat, biru), gambar ber-noise + JPEG, papan
+  bergeser, dan resolusi kecil.
+- **Validasi posisi sebelum ke engine:** raja harus 1 per sisi, tidak bersebelahan, jumlah pion/bidak/promosi
+  masuk akal, pihak yang tidak jalan tidak boleh sedang skak. Bacaan yang meragukan diperbaiki otomatis
+  (menukar 1–2 petak ke alternatif terbaik); bila tetap tidak sah, analisa dibatalkan dengan pesan jelas.
+  Bila giliran salah tetapi giliran lawan membuat posisi sah, Side otomatis dibalik.
+- **FEN:** en passant dibaca dari perbandingan dengan posisi sebelumnya, hak rok diingat selama game.
+- **Stockfish:** pemuatan library aman (tidak crash bila gagal), sinkronisasi `isready` sebelum tiap analisa,
+  Hash 32 MB, thread dibatasi, mode Smart/Deep berhenti lebih awal bila langkah terbaik sudah stabil
+  (hemat baterai). Slider Elo kini benar-benar berpengaruh: di bawah 2850, langkah "manusiawi" pilihan
+  Stockfish menjadi rekomendasi utama.
+- **Panel/Service:** posisi dijepit ke layar, ikut berputar, batas 1 screenshot/detik, watchdog bila macet,
+  jalur cepat deteksi papan (2 ms bila papan tidak pindah).
+- **UI:** panel punya batang peluang menang, info kedalaman/evaluasi, dan pratinjau papan hasil bacaan
+  (tombol Board). Layar utama punya status layanan dan kartu *Last analysis* (papan, FEN, Copy FEN,
+  Open in Lichess).
+- **Tes:** `tools/run_tests.sh` menjalankan 40 tes inti di JVM (butuh `kotlinc`).
+
 ## Cara mendapatkan APK
 
 Tidak ada Android SDK di tempat project ini dibuat, jadi **APK belum pernah dikompilasi di sini**.

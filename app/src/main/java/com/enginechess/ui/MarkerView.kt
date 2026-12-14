@@ -14,7 +14,7 @@ import kotlin.math.hypot
 /** Lapisan transparan di atas papan: panah / kotak langkah terbaik + persentase menang. */
 class MarkerView(ctx: Context) : View(ctx) {
 
-    class Marker(val move: String, val pct: Float, val color: Int)
+    class Marker(val move: String, val pct: Float, val color: Int, val label: String? = null)
 
     private var box: BoardBox? = null
     private var markers: List<Marker> = emptyList()
@@ -76,7 +76,7 @@ class MarkerView(ctx: Context) : View(ctx) {
                 val s = Uci.squares(m.move)
                 val left = b.x + col(s[2]) * cell
                 val top = b.y + row(s[3]) * cell
-                val label = "${m.pct.toInt()}%"
+                val label = m.label ?: "${m.pct.toInt()}%"
                 val tw = text.measureText(label)
                 val r = RectF(left + cell * 0.04f, top + cell * 0.04f, left + cell * 0.04f + tw + cell * 0.16f, top + cell * 0.04f + cell * 0.32f)
                 fill.color = (m.color and 0x00FFFFFF) or 0xEE000000.toInt()

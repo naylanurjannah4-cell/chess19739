@@ -2,6 +2,7 @@ package com.enginechess.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.view.Display
@@ -19,9 +20,11 @@ import com.enginechess.core.BoardBox
 import com.enginechess.core.BoardDetector
 import com.enginechess.core.Fen
 import com.enginechess.core.PositionReader
+import com.enginechess.core.Reading
 import com.enginechess.core.TemplateSet
 import com.enginechess.engine.AnalysisResult
 import com.enginechess.engine.Engine
+import com.enginechess.engine.Speed
 import com.enginechess.ui.AreaPickerView
 import com.enginechess.ui.DragTouch
 import com.enginechess.ui.MarkerView
@@ -62,6 +65,12 @@ class EngineChessService : AccessibilityService() {
     @Volatile private var busy = false
     private var castleMemory = 15
     private var templates: TemplateSet? = null
+    private var lastBox: BoardBox? = null
+    private var prevSquares: Array<CharArray>? = null
+    private var lastCaptureAt = 0L
+    private val busyWatchdog = Runnable {
+        if (busy) { busy = false; Engine.stop(); status("Timed out. Try again.") }
+    }
 
     // ---------------------------------------------------------------- siklus hidup
 
@@ -72,6 +81,20 @@ class EngineChessService : AccessibilityService() {
         prefs = Prefs(this)
         posX = dp(12)
         posY = dp(140)
+    }
+
+    /** Layar diputar: ukuran jendela marker berubah, posisi panel perlu dijepit ke layar. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!uiVisible) return
+        main.post {
+            val s = screenSize()
+            markerView?.let { mv ->
+                mv.clear()
+                try { wm.updateViewLayout(mv, overlayParams(s[0], s[1], false)) } catch (_: Exception) {}
+            }
+            movePos(0, 0)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -188,8 +211,10 @@ class EngineChessService : AccessibilityService() {
     }
 
     private fun movePos(dx: Int, dy: Int) {
-        posX = (posX + dx).coerceAtLeast(0)
-        posY = (posY + dy).coerceAtLeast(0)
+        val sz = screenSize()
+        val vw = if (panel != null) dp(320) else dp(60)
+        posX = (posX + dx).coerceIn(0, maxOf(0, sz[0] - vw))
+        posY = (posY + dy).coerceIn(0, maxOf(0, sz[1] - dp(80)))
         val pv = panel
         val fv = fab
         if (pv != null) { panelParams?.let { it.x = posX; it.y = posY; wm.updateViewLayout(pv, it) } }
@@ -300,8 +325,15 @@ class EngineChessService : AccessibilityService() {
     }
 
     private fun capture(calibrate: Boolean) {
+        val now = System.currentTimeMillis()
+        if (now - lastCaptureAt < 1200) { status("One moment... (screenshots are limited to 1 per second)"); return }
+        lastCaptureAt = now
         busy = true
+        main.removeCallbacks(busyWatchdog)
+        main.postDelayed(busyWatchdog, 25000)
         clearMarkers()
+        panel?.setWin(-1f, "")
+        panel?.setInfo("")
         status(if (calibrate) "Calibrating..." else "Capturing screen...")
         hideForCapture()
         main.postDelayed({
@@ -352,7 +384,7 @@ class EngineChessService : AccessibilityService() {
 
     private fun findBoard(px: IntArray, w: Int, h: Int): BoardBox? {
         val area = prefs.area
-        val found = BoardDetector.detect(px, w, h, area)
+        val found = BoardDetector.detect(px, w, h, area, lastBox)
         if (found != null || area == null) return found
         // Area manual tapi deteksi gagal: anggap kotak Area itu sendiri adalah papan
         val size = minOf(area[2] - area[0], area[3] - area[1])
@@ -370,57 +402,125 @@ class EngineChessService : AccessibilityService() {
         }
         try { File(filesDir, USER_TEMPLATES).writeText(t.serialize()) } catch (_: Exception) {}
         templates = t
+        lastBox = box
         finish("Calibrated for this piece set. You can analyze now.")
     }
+
+    /** Posisi layak dianalisis untuk salah satu giliran? */
+    private fun legal(s: Array<CharArray>, whiteToMove: Boolean) =
+        Fen.validate(s) == null && Fen.checkTurn(s, whiteToMove) == null
 
     private fun doAnalyze(px: IntArray, w: Int, h: Int) {
         val box = findBoard(px, w, h)
         if (box == null) { finish("Board not found. Make sure the full board is visible, or use Area."); return }
+        lastBox = box
         val t = loadTemplates()
         if (t == null) { finish("Piece templates missing. Use Calibrate on the starting position."); return }
 
         val cells = PositionReader.analyzeAll(px, w, h, box)
-        var reading = PositionReader.read(cells, box, t, !prefs.flipped)
+        var reading: Reading = PositionReader.read(cells, box, t, !prefs.flipped)
         if (Fen.looksUpsideDown(reading.squares)) {
             prefs.flipped = !prefs.flipped
             reading = PositionReader.read(cells, box, t, !prefs.flipped)
             main.post { Toast.makeText(this, "Board orientation auto-corrected", Toast.LENGTH_SHORT).show() }
         }
-        val err = Fen.validate(reading.squares)
-        if (err != null) { finish("$err. Try Flip or Calibrate."); return }
 
-        val inferred = Fen.inferCastling(reading.squares)
-        if (isStartPosition(reading.squares)) castleMemory = 15
-        castleMemory = castleMemory and inferred
-        val fen = Fen.build(reading.squares, prefs.whiteToMove, castleMemory)
-
-        status("Analyzing...  (${if (reading.lowConfidence > 0) "${reading.lowConfidence} uncertain pieces" else "board OK"})")
-        Engine.analyze(fen, Prefs.speedMs(prefs.speed), prefs.elo) { res ->
-            main.post { showResult(box, res) }
+        // ---- validasi posisi: jangan pernah mengirim papan yang salah baca ke engine
+        var squares = reading.squares
+        var repaired = false
+        val side0 = prefs.whiteToMove
+        if (!(legal(squares, side0) || legal(squares, !side0))) {
+            val fixed = Fen.repair(squares, reading.alts) { legal(it, side0) || legal(it, !side0) }
+            if (fixed != null) { squares = fixed; repaired = true }
         }
-    }
+        val structural = Fen.validate(squares)
+        if (structural != null) { finish("Position looks wrong: $structural. Try Flip / Calibrate / Area."); return }
+        var whiteToMove = side0
+        var switched = false
+        val turnErr = Fen.checkTurn(squares, whiteToMove)
+        if (turnErr != null) {
+            if (Fen.checkTurn(squares, !whiteToMove) == null) {
+                whiteToMove = !whiteToMove
+                switched = true
+                prefs.whiteToMove = whiteToMove
+                main.post { panel?.refresh() }
+            } else {
+                finish("Illegal position: $turnErr. Check the board is fully visible.")
+                return
+            }
+        }
 
-    private fun isStartPosition(s: Array<CharArray>): Boolean {
-        val start = arrayOf("RNBQKBNR", "PPPPPPPP", "        ", "        ", "        ", "        ", "pppppppp", "rnbqkbnr")
-        for (r in 0 until 8) if (String(s[r]) != start[r]) return false
-        return true
+        // ---- FEN: hak rok diingat selama game, en passant dari perbandingan dengan posisi sebelumnya
+        if (Fen.isStartPosition(squares)) { castleMemory = 15; Engine.newGame(); prevSquares = null }
+        castleMemory = castleMemory and Fen.inferCastling(squares)
+        val ep = Fen.enPassant(prevSquares, squares, whiteToMove)
+        prevSquares = Array(8) { squares[it].clone() }
+        val fen = Fen.build(squares, whiteToMove, castleMemory, ep)
+
+        val notes = ArrayList<String>()
+        if (repaired) notes.add("auto-corrected a misread piece")
+        if (switched) notes.add("side set to ${if (whiteToMove) "White" else "Black"} (other king was in check)")
+        if (reading.lowConfidence > 0) notes.add("${reading.lowConfidence} uncertain")
+        val bottomWhite = !prefs.flipped
+        main.post {
+            panel?.setPreview(squares, bottomWhite, null)
+            panel?.setStatus("Analyzing..." + if (notes.isEmpty()) "" else "  (${notes.joinToString(", ")})")
+        }
+
+        val speed = Speed.of(prefs.speed)
+        Engine.analyze(fen, speed, prefs.elo,
+            onProgress = { depth, cp, mate ->
+                val ev = when { mate != null -> "mate $mate"; cp != null -> "%+.2f".format(cp / 100f); else -> "" }
+                main.post { panel?.setInfo("depth $depth  \u2022  $ev") }
+            },
+            onDone = { res -> main.post { showResult(box, fen, squares, bottomWhite, whiteToMove, notes, res) } })
     }
 
     private fun finish(msg: String) {
         busy = false
+        main.removeCallbacks(busyWatchdog)
         status(msg)
     }
 
-    private fun showResult(box: BoardBox, res: AnalysisResult) {
+    private fun showResult(
+        box: BoardBox, fen: String, squares: Array<CharArray>, bottomWhite: Boolean,
+        whiteToMove: Boolean, notes: List<String>, res: AnalysisResult
+    ) {
         busy = false
+        main.removeCallbacks(busyWatchdog)
+        if (res.error != null) { status(res.error); return }
         if (res.cancelled) { status("Stopped."); return }
-        if (res.noLegalMoves || res.lines.isEmpty()) { status("No legal moves (checkmate or stalemate?)."); return }
-        val best = res.lines.first().winPercent
-        val shown = if (prefs.allThree) res.lines else res.lines.filter { it.winPercent >= best - 3f }
+        if (res.noLegalMoves || res.lines.isEmpty()) {
+            status("No legal moves: checkmate or stalemate."); return
+        }
+        val best = res.lines.first()
+        val bestPct = best.winPercent
+        val shown = if (prefs.allThree) res.lines else res.lines.filter { it.winPercent >= bestPct - 3f }
         val colors = Prefs.palette(prefs.palette)
-        val markers = shown.mapIndexed { i, l -> MarkerView.Marker(l.move, l.winPercent, colors[i.coerceAtMost(2)]) }
-        markerView?.show(box, !prefs.flipped, markers, prefs.arrows, prefs.showPercent)
-        val m = res.lines.first().move
-        status("Best: ${m.substring(0, 2)} → ${m.substring(2, 4)}${if (m.length > 4) "=" + m[4].uppercaseChar() else ""}  (${best.toInt()}%)")
+        val markers = shown.mapIndexed { i, l ->
+            val label = l.mate?.let { m -> if (m > 0) "M$m" else "-M${-m}" }
+            MarkerView.Marker(l.move, l.winPercent, colors[i.coerceAtMost(2)], label)
+        }
+        markerView?.show(box, bottomWhite, markers, prefs.arrows, prefs.showPercent)
+
+        val m = best.move
+        val promo = if (m.length > 4) "=" + m[4].uppercaseChar() else ""
+        val evalText = when {
+            best.mate != null -> "mate in ${Math.abs(best.mate)}"
+            best.cp != null -> "%+.2f".format(best.cp / 100f)
+            else -> ""
+        }
+        val extra = if (notes.isEmpty()) "" else "  (${notes.joinToString(", ")})"
+        status("Best: ${m.substring(0, 2)} \u2192 ${m.substring(2, 4)}$promo$extra")
+        val secs = "%.1f".format(res.elapsedMs / 1000f)
+        val info = "depth ${res.depth}  \u2022  $evalText  \u2022  ${secs}s" + if (res.stoppedEarly) "  \u2022  stable" else ""
+        panel?.setInfo(info)
+        panel?.setWin(bestPct, "${bestPct.toInt()}%  ${if (whiteToMove) "White" else "Black"} to move")
+        panel?.setPreview(squares, bottomWhite, m)
+
+        prefs.lastFen = fen
+        prefs.lastBest = m
+        prefs.lastInfo = info
+        prefs.lastBottomWhite = bottomWhite
     }
 }
