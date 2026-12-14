@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- bidak pion sederhana -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,26 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0 z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M46,40 L62,40 L62,46 L46,46 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M48,46 L60,46 L66,72 L42,72 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M36,74 L72,74 L72,83 L36,83 Z" />
+</vector>

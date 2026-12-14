@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Engine Chess</string>
+    <string name="service_desc">Dipakai Engine Chess hanya untuk memotret layar sekali setiap kamu menekan tombol Analyze, dan menampilkan jendela mengambang. Tidak membaca isi aplikasi lain.</string>
+</resources>
