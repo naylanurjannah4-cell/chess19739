@@ -177,7 +177,7 @@ class MainActivity : Activity() {
             setTextColor(Color.BLACK)
             background = roundBg(0xFFF2F2F2.toInt(), dp(18).toFloat())
             setPadding(dp(14), dp(16), dp(14), dp(16))
-            setOnClickListener { onStart() }
+            setOnClickListener { onStartClicked() }
         }
         root.addView(startBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         statusTv = TextView(this).apply {
@@ -249,7 +249,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun onStart() {
+    private fun onStartClicked() {
         if (!serviceEnabled()) {
             Toast.makeText(this, "Turn on \"Engine Chess\", then come back", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
