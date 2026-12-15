@@ -40,3 +40,25 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk EngineChess.apk
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest EngineChess.apk --title "Engine Chess (APK terbaru)" --notes "APK debug hasil build otomatis. Unduh EngineChess.apk lalu pasang."
+      - name: Aktifkan KVM untuk emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Tes di emulator (buka app, cetak log crash)
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb logcat -c
+            adb shell am start -W -n com.enginechess/.ui.MainActivity
+            sleep 6
+            echo "=== PROSES HIDUP? ==="
+            adb shell pidof com.enginechess || echo "TIDAK ADA PROSES (crash)"
+            echo "=== LOGCAT (error/fatal) ==="
+            adb logcat -d | grep -E "FATAL|AndroidRuntime|enginechess|UnsatisfiedLink|Exception" | head -120
