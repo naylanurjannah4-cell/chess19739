@@ -390,8 +390,8 @@ object CellAnalyzer {
         val fill = if (vals.isEmpty()) 0f else vals[vals.size / 2]
         // histogram kecerahan seluruh siluet (8 kotak), dipakai untuk menentukan warna bidak
         val hist = FloatArray(8)
-        for (i in 0 until N * N) if (sil[i]) hist[(lum32[i].toInt() shr 5).coerceIn(0, 7)] += 1f
-        for (i in 0 until 8) hist[i] /= area
+        for (i in 0 until N * N) if (sil[i]) hist[(lum32[i].toInt() shr 5).coerceIn(0, 7)] = hist[(lum32[i].toInt() shr 5).coerceIn(0, 7)] + 1f
+        for (i in 0 until 8) hist[i] = hist[i] / area.toFloat()
         val med = run {
             val all = ArrayList<Float>()
             for (i in 0 until N * N) if (sil[i]) all.add(lum32[i])
