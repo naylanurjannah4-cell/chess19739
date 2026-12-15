@@ -69,19 +69,14 @@ jobs:
             adb exec-out screencap -p > /home/runner/work/shot_main.png
             echo "=== 2. Jendela overlay ==="
             adb shell dumpsys window windows | grep -i -E "Window #.*(enginechess|Accessibility)" | head -5
-            DPI=$(adb shell wm density | tr -d '\r' | grep -o '[0-9][0-9]*' | tail -1)
-            [ -z "$DPI" ] && DPI=160
-            echo "density=$DPI"
             adb exec-out screencap -p > /home/runner/work/shot_panel.png
-            X_MIN=$(( (252 * DPI) / 160 )); X_CLOSE=$(( (298 * DPI) / 160 )); Y_BTN=$(( (198 * DPI) / 160 )); X_FAB=$(( (40 * DPI) / 160 ))
-            echo "tap minimize at $X_MIN,$Y_BTN"
-            adb shell input tap $X_MIN $Y_BTN
+            adb shell input tap 252 198
             sleep 2
             adb exec-out screencap -p > /home/runner/work/shot_after_min.png
-            adb shell input swipe $X_FAB $Y_BTN $X_FAB $Y_BTN 900
+            adb shell input swipe 40 198 40 198 900
             sleep 2
             adb exec-out screencap -p > /home/runner/work/shot_reopen.png
-            adb shell input tap $X_CLOSE $Y_BTN
+            adb shell input tap 298 198
             sleep 2
             adb exec-out screencap -p > /home/runner/work/shot_after_close.png
             adb shell am broadcast -a com.enginechess.DEBUG_SHOW
