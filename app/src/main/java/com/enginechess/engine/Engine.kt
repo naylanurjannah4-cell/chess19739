@@ -1,5 +1,6 @@
 package com.enginechess.engine
 
+import android.util.Log
 import com.enginechess.core.PvLine
 import com.enginechess.core.Uci
 import java.util.concurrent.Executors
@@ -69,8 +70,10 @@ object Engine {
                 if (!waitFor(8000) { it == "readyok" }) { error = "Engine did not answer (isready)"; return@execute }
                 error = null
                 ready = true
+                Log.i("EngineChess", "engine ready")
             } catch (t: Throwable) {
                 error = "Engine error: ${t.message}"
+                Log.e("EngineChess", "engine start failed", t)
             } finally {
                 starting = false
             }

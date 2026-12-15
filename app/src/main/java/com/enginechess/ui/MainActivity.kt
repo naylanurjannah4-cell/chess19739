@@ -127,11 +127,20 @@ class MainActivity : Activity() {
     }
 
     private fun build() {
-        root.addView(TextView(this).apply {
-            text = "♞  Engine Chess"
-            setTextColor(C_TEXT); textSize = 24f; typeface = Typeface.DEFAULT_BOLD
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, 0, dp(14))
-        })
+        }
+        header.addView(TextView(this).apply {
+            text = "\u265E  Engine Chess"
+            setTextColor(C_TEXT); textSize = 24f; typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        chip = TextView(this).apply {
+            textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        header.addView(chip)
+        root.addView(header)
 
         // --- kartu 1: side, level, engine
         val c1 = card()

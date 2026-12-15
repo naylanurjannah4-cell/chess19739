@@ -12,6 +12,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.os.Handler
+import android.util.Log
 import android.os.Looper
 import android.widget.TextView
 import android.widget.Toast
@@ -124,6 +125,7 @@ class EngineChessService : AccessibilityService() {
         addMarkerWindow()
         if (prefs.collapsed) showFab() else showPanel()
         uiVisible = true
+        Log.i("EngineChess", "floating UI shown")
     }
 
     fun hideUi() {
@@ -221,7 +223,10 @@ class EngineChessService : AccessibilityService() {
         if (fv != null) { fabParams?.let { it.x = posX; it.y = posY; wm.updateViewLayout(fv, it) } }
     }
 
-    private fun status(t: String) { main.post { panel?.setStatus(t) } }
+    private fun status(t: String) {
+        Log.i("EngineChess", "status: $t")
+        main.post { panel?.setStatus(t) }
+    }
 
     // ---------------------------------------------------------------- tombol panel
 
@@ -456,6 +461,7 @@ class EngineChessService : AccessibilityService() {
         val ep = Fen.enPassant(prevSquares, squares, whiteToMove)
         prevSquares = Array(8) { squares[it].clone() }
         val fen = Fen.build(squares, whiteToMove, castleMemory, ep)
+        Log.i("EngineChess", "fen: $fen")
 
         val notes = ArrayList<String>()
         if (repaired) notes.add("auto-corrected a misread piece")

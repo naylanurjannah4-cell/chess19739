@@ -55,10 +55,29 @@ jobs:
           disable-animations: true
           script: |
             adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell run-as com.enginechess sh -c 'mkdir -p shared_prefs && echo "<map><boolean name=\"volumeKeys\" value=\"true\"/></map>" > shared_prefs/engine_chess.xml' || echo "run-as gagal"
+            adb push tools/testdata/f_083.png /sdcard/Download/board.png
+            adb shell settings put secure enabled_accessibility_services com.enginechess/com.enginechess.service.EngineChessService
+            adb shell settings put secure accessibility_enabled 1
             adb logcat -c
             adb shell am start -W -n com.enginechess/.ui.MainActivity
             sleep 6
-            echo "=== PROSES HIDUP? ==="
+            echo "=== 1. MainActivity hidup? ==="
             adb shell pidof com.enginechess || echo "TIDAK ADA PROSES (crash)"
-            echo "=== LOGCAT (error/fatal) ==="
-            adb logcat -d | grep -E "FATAL|AndroidRuntime|enginechess|UnsatisfiedLink|Exception" | head -120
+            adb shell uiautomator dump /sdcard/u.xml > /dev/null
+            adb shell cat /sdcard/u.xml | grep -o 'text="[^"]*Start[^"]*"' | head -3
+            B=$(adb shell cat /sdcard/u.xml | grep -o 'text="[^"]*Start"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -d '[]' | tr ',' ' ')
+            echo "bounds Start: $B"
+            set -- $B
+            if [ -n "$4" ]; then adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); fi
+            sleep 6
+            echo "=== 2. Panel muncul? ==="
+            adb shell dumpsys window windows | grep -i -E "enginechess|ACCESSIBILITY_OVERLAY" | head -5
+            adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/board.png -t image/png
+            sleep 5
+            adb shell input keyevent KEYCODE_VOLUME_DOWN
+            sleep 12
+            echo "=== 3. LOG ENGINECHESS ==="
+            adb logcat -d -s EngineChess:V | head -40
+            echo "=== 4. CRASH? ==="
+            adb logcat -d | grep -E "FATAL EXCEPTION|Process: com.enginechess|Caused by|at com.enginechess" | head -30
