@@ -266,8 +266,8 @@ class EngineChessService : AccessibilityService() {
         override fun onAreaClear() { prefs.area = null; panel?.refresh(); status("Area: automatic") }
         override fun onVolume() { prefs.volumeKeys = !prefs.volumeKeys; panel?.refresh(); status("Volume buttons " + if (prefs.volumeKeys) "ON (down = analyze, up = clear, hold up = side)" else "OFF") }
         override fun onCalibrate() = calibrateNow()
-        override fun onCollapse() = showFab()
-        override fun onClose() = hideUi()
+        override fun onCollapse() { Log.i("EngineChess", "click: collapse"); showFab() }
+        override fun onClose() { Log.i("EngineChess", "click: close"); hideUi() }
         override fun onSide() = toggleSide()
         override fun onDrag(dx: Int, dy: Int) = movePos(dx, dy)
     }

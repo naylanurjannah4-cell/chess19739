@@ -68,6 +68,15 @@ jobs:
             sleep 5
             echo "=== 2. Jendela overlay ==="
             adb shell dumpsys window windows | grep -i -E "Window #.*(enginechess|Accessibility)" | head -5
+            DPI=$(adb shell wm density | grep -o '[0-9]*$' | tail -1)
+            echo "density=$DPI"
+            adb exec-out screencap -p > /home/runner/work/shot_panel.png
+            X_MIN=$(( (258 * DPI) / 160 )); X_CLOSE=$(( (300 * DPI) / 160 )); Y_BTN=$(( (170 * DPI) / 160 ))
+            echo "tap minimize at $X_MIN,$Y_BTN"
+            adb shell input tap $X_MIN $Y_BTN
+            sleep 2
+            adb exec-out screencap -p > /home/runner/work/shot_after_min.png
+            adb logcat -d -s EngineChess:V | grep -E "click|floating" 
             adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/board.png -t image/png
             sleep 6
             adb shell am broadcast -a com.enginechess.DEBUG_ANALYZE
@@ -76,3 +85,8 @@ jobs:
             adb logcat -d -s EngineChess:V | head -40
             echo "=== 4. CRASH? ==="
             adb logcat -d | grep -E "FATAL EXCEPTION|Process: com.enginechess|Caused by: |at com.enginechess" | head -30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-shots
+          path: /home/runner/work/shot_*.png
