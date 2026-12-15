@@ -1,7 +1,12 @@
 package com.enginechess.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -82,6 +87,26 @@ class EngineChessService : AccessibilityService() {
         prefs = Prefs(this)
         posX = dp(12)
         posY = dp(140)
+        Log.i("EngineChess", "service connected")
+        registerDebugHooks()
+    }
+
+    /** Hanya untuk build debug: memungkinkan tes otomatis (adb) memicu panel & analisa tanpa mengetuk layar. */
+    private var debugReceiver: BroadcastReceiver? = null
+
+    private fun registerDebugHooks() {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0 || debugReceiver != null) return
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                when (i?.action) {
+                    "com.enginechess.DEBUG_SHOW" -> main.post { showUi() }
+                    "com.enginechess.DEBUG_ANALYZE" -> main.post { analyzeNow() }
+                }
+            }
+        }
+        val f = IntentFilter().apply { addAction("com.enginechess.DEBUG_SHOW"); addAction("com.enginechess.DEBUG_ANALYZE") }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_EXPORTED) else registerReceiver(r, f)
+        debugReceiver = r
     }
 
     /** Layar diputar: ukuran jendela marker berubah, posisi panel perlu dijepit ke layar. */
@@ -102,6 +127,8 @@ class EngineChessService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
+        debugReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        debugReceiver = null
         hideUi()
         instance = null
         return super.onUnbind(intent)
