@@ -58,7 +58,7 @@ class EngineChessService : AccessibilityService() {
     private lateinit var prefs: Prefs
 
     private var panel: PanelView? = null
-    private var fab: TextView? = null
+    private var fab: View? = null
     private var markerView: MarkerView? = null
     private var areaPicker: AreaPickerView? = null
     private var panelParams: WindowManager.LayoutParams? = null
@@ -163,6 +163,7 @@ class EngineChessService : AccessibilityService() {
         removeSafely(areaPicker); areaPicker = null
         uiVisible = false
         busy = false
+        Log.i("EngineChess", "floating UI hidden")
         Engine.stop()
     }
 
@@ -215,14 +216,8 @@ class EngineChessService : AccessibilityService() {
 
     private fun showFab() {
         removeSafely(panel); panel = null
-        val f = TextView(this).apply {
-            text = "📷"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-            background = roundBg(0xE61B1B1E.toInt(), dp(30).toFloat())
-        }
-        val lp = overlayParams(dp(60), dp(60), true).apply {
+        val f = com.enginechess.ui.FabView(this)
+        val lp = overlayParams(dp(56), dp(56), true).apply {
             flags = flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
             x = posX; y = posY
         }
@@ -241,7 +236,7 @@ class EngineChessService : AccessibilityService() {
 
     private fun movePos(dx: Int, dy: Int) {
         val sz = screenSize()
-        val vw = if (panel != null) dp(320) else dp(60)
+        val vw = if (panel != null) dp(320) else dp(56)
         posX = (posX + dx).coerceIn(0, maxOf(0, sz[0] - vw))
         posY = (posY + dy).coerceIn(0, maxOf(0, sz[1] - dp(80)))
         val pv = panel

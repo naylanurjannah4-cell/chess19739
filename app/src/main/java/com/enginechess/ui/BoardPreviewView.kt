@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.View
-import android.view.View.MeasureSpec
 
 /** Papan kecil: menampilkan posisi yang TERBACA oleh aplikasi (untuk memeriksa hasil deteksi). */
 class BoardPreviewView(ctx: Context) : View(ctx) {
@@ -16,16 +15,9 @@ class BoardPreviewView(ctx: Context) : View(ctx) {
     private var to = -1
 
     private val sq = Paint()
-    private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.DEFAULT
-    }
-    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        style = Paint.Style.STROKE
-        color = 0xFF202020.toInt()
-    }
-    private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF; textAlign = Paint.Align.CENTER }
+    private val piece = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = C_BORDER; strokeWidth = 3f }
 
     fun set(squares: Array<CharArray>?, bottomWhite: Boolean, move: String? = null) {
         this.squares = squares
@@ -42,42 +34,27 @@ class BoardPreviewView(ctx: Context) : View(ctx) {
         setMeasuredDimension(s, s)
     }
 
-    private fun glyphOf(p: Char): String = when (p) {
-        'K', 'k' -> "♚"
-        'Q', 'q' -> "♛"
-        'R', 'r' -> "♜"
-        'B', 'b' -> "♝"
-        'N', 'n' -> "♞"
-        else -> "♟"
-    }
-
     override fun onDraw(c: Canvas) {
         val cell = width / 8f
-        glyph.textSize = cell * 0.82f
-        outline.textSize = cell * 0.82f
-        outline.strokeWidth = cell * 0.05f
+        label.textSize = cell * 0.2f
         for (row in 0 until 8) for (col in 0 until 8) {
             val file = if (bottomWhite) col else 7 - col
             val rank = if (bottomWhite) 7 - row else row
             val light = (file + rank) % 2 == 1
-            var color = if (light) 0xFFEEEED2.toInt() else 0xFF769656.toInt()
+            var color = if (light) 0xFFEDEED2.toInt() else 0xFF6F9650.toInt()
             val idx = rank * 8 + file
-            if (idx == from || idx == to) color = if (light) 0xFFF6F669.toInt() else 0xFFBACA2B.toInt()
+            if (idx == from || idx == to) color = if (light) 0xFFF5F56B.toInt() else 0xFFB9CB2E.toInt()
             sq.color = color
             val l = col * cell
             val t = row * cell
             c.drawRect(l, t, l + cell, t + cell, sq)
             val p = squares?.get(rank)?.get(file) ?: ' '
-            if (p != ' ') {
-                val cx = l + cell / 2
-                val cy = t + cell * 0.76f
-                val white = p.isUpperCase()
-                glyph.color = if (white) 0xFFFFFFFF.toInt() else 0xFF111111.toInt()
-                val g = glyphOf(p)
-                c.drawText(g, cx, cy, outline)
-                c.drawText(g, cx, cy, glyph)
-            }
+            if (p != ' ') PieceArt.draw(c, p, p.isUpperCase(), l + cell * 0.04f, t + cell * 0.04f, cell * 0.92f, piece)
+            // koordinat kecil di tepi
+            if (col == 0) { label.color = if (light) 0xFF6F9650.toInt() else 0xFFEDEED2.toInt(); c.drawText("${rank + 1}", l + cell * 0.06f, t + cell * 0.24f, label) }
+            if (row == 7) { label.color = if (light) 0xFF6F9650.toInt() else 0xFFEDEED2.toInt(); c.drawText("${'a' + file}", l + cell * 0.8f, t + cell * 0.96f, label) }
         }
+        c.drawRect(1.5f, 1.5f, width - 1.5f, height - 1.5f, frame)
     }
 
     companion object {

@@ -9,7 +9,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.enginechess.Prefs
 
-/** Panel mengambang: Side, Elo, Analyze now, Flip, Clear, Stop, Area, Volume (+ Calibrate, Board). */
+/** Panel mengambang. Seret hanya lewat area judul; tombol minimize/tutup berdiri sendiri. */
 class PanelView(
     private val ctx: Context,
     private val prefs: Prefs,
@@ -37,45 +37,61 @@ class PanelView(
     private val seek = SeekBar(ctx)
     private val winBar = WinBar(ctx)
     private val preview = BoardPreviewView(ctx)
-    private val sideBtn: TextView
-    private val volBtn: TextView
-    private val areaBtn: TextView
-    private val boardBtn: TextView
+    private val side: Segmented
+    private val volBtn: ActionButton
+    private val areaBtn: ActionButton
+    private val speedBtn: ActionButton
+    private val boardBtn: ActionButton
+    private val speedNames = listOf("Instant", "Fast", "Smart", "Deep")
 
     init {
         orientation = VERTICAL
-        background = roundBg(0xF2121214.toInt(), ctx.dp(22).toFloat())
+        background = roundBg(0xF2101419.toInt(), ctx.dpf(24f), C_BORDER, 1)
         setPadding(ctx.dp(14), ctx.dp(12), ctx.dp(14), ctx.dp(14))
 
-        // Kepala: judul (bisa diseret) + minimize + tutup
+        // Kepala
         val head = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = TextView(ctx).apply {
-            text = "♞  Engine Chess  ⠇"
-            setTextColor(C_TEXT); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+        val dragArea = LinearLayout(ctx).apply {
+            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setOnTouchListener(DragTouch(ctx.dp(4), { dx, dy -> cb.onDrag(dx, dy) }))
         }
-        val minimize = iconBtn("–", 20f) { cb.onCollapse() }
-        val closeBtn = iconBtn("✕", 15f) { cb.onClose() }
-        head.addView(title, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(minimize, LayoutParams(ctx.dp(36), ctx.dp(36)).apply { rightMargin = ctx.dp(6) })
-        head.addView(closeBtn, LayoutParams(ctx.dp(36), ctx.dp(36)))
-        head.setOnTouchListener(DragTouch(ctx.dp(4), { dx, dy -> cb.onDrag(dx, dy) }))
+        dragArea.addView(LogoView(ctx, 34))
+        val titles = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(ctx.dp(10), 0, 0, 0) }
+        titles.addView(TextView(ctx).apply {
+            text = "Engine Chess"; setTextColor(C_TEXT); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+        })
+        titles.addView(TextView(ctx).apply { text = "Stockfish 11  ·  drag to move"; setTextColor(C_DIM); textSize = 11f })
+        dragArea.addView(titles, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(dragArea, LayoutParams(0, ctx.dp(44), 1f))
+        head.addView(IconButton(ctx, Icons.Icon.MINIMIZE, 40, 18) { cb.onCollapse() },
+            LayoutParams(ctx.dp(40), ctx.dp(40)).apply { leftMargin = ctx.dp(6) })
+        head.addView(IconButton(ctx, Icons.Icon.CLOSE, 40, 18) { cb.onClose() },
+            LayoutParams(ctx.dp(40), ctx.dp(40)).apply { leftMargin = ctx.dp(6) })
         addView(head)
 
         status.apply {
             text = "Ready. Show a chess board, then tap Analyze."
             setTextColor(C_TEXT); textSize = 14f
-            setPadding(0, ctx.dp(10), 0, ctx.dp(2))
-            minLines = 2
+            setPadding(0, ctx.dp(10), 0, ctx.dp(2)); minLines = 2
         }
         addView(status)
-        info.apply { setTextColor(C_DIM); textSize = 12f; text = "" }
+        info.apply { setTextColor(C_DIM); textSize = 12f }
         addView(info)
-        addView(winBar, LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(18)).apply { topMargin = ctx.dp(8) })
+        addView(winBar, LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(20)).apply { topMargin = ctx.dp(8) })
 
-        levelLabel.apply { setTextColor(C_TEXT); textSize = 14f; setPadding(0, ctx.dp(12), 0, 0) }
+        side = Segmented(ctx, listOf("White", "Black"), if (prefs.whiteToMove) 0 else 1) { cb.onSide() }
+        addView(TextView(ctx).apply {
+            text = "SIDE TO MOVE"; setTextColor(C_DIM); textSize = 10f; typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.1f; setPadding(0, ctx.dp(12), 0, ctx.dp(6))
+        })
+        addView(side, LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(42)))
+
+        levelLabel.apply { setTextColor(C_TEXT); textSize = 13f; setPadding(0, ctx.dp(12), 0, 0) }
         addView(levelLabel)
-        seek.max = 41 // 1350..3400 per 50
-        seek.progress = (prefs.elo - 1350) / 50
+        seek.max = 41
+        seek.progressTintList = android.content.res.ColorStateList.valueOf(C_ACCENT)
+        seek.thumbTintList = android.content.res.ColorStateList.valueOf(C_ACCENT)
+        seek.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(C_BORDER)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                 if (fromUser) prefs.elo = 1350 + p * 50
@@ -85,45 +101,38 @@ class PanelView(
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
         addView(seek, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = ctx.dp(2); bottomMargin = ctx.dp(8)
+            topMargin = ctx.dp(2); bottomMargin = ctx.dp(6)
         })
 
-        sideBtn = ctx.pill("") { cb.onSide() }
-        addView(sideBtn, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(WideButton(ctx, Icons.Icon.CAMERA, "Analyze now", true) { cb.onAnalyze() },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(6) })
 
-        val analyze = ctx.pill("📷  Analyze now") { cb.onAnalyze() }
-        analyze.textSize = 17f
-        analyze.typeface = Typeface.DEFAULT_BOLD
-        analyze.setTextColor(0xFF08130F.toInt())
-        analyze.background = roundBg(C_ACCENT, ctx.dp(14).toFloat())
-        addView(analyze, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = ctx.dp(10)
-        })
-
-        volBtn = ctx.pill("") { cb.onVolume() }
-        areaBtn = ctx.pill("") { cb.onArea() }
+        volBtn = ActionButton(ctx, Icons.Icon.VOL_ON, "Volume") { cb.onVolume() }
+        areaBtn = ActionButton(ctx, Icons.Icon.AREA, "Area") { cb.onArea() }
         areaBtn.setOnLongClickListener { cb.onAreaClear(); true }
-        boardBtn = ctx.pill("▦  Board") { togglePreview() }
+        speedBtn = ActionButton(ctx, Icons.Icon.BOLT, "Smart") {
+            prefs.speed = (prefs.speed + 1) % 4
+            updateLabels()
+        }
+        boardBtn = ActionButton(ctx, Icons.Icon.BOARD, "Board") { togglePreview() }
 
-        addView(row(ctx.pill("⇅  Flip") { cb.onFlip() }, ctx.pill("✕  Clear") { cb.onClear() }, ctx.pill("□  Stop") { cb.onStop() }))
-        addView(row(areaBtn, volBtn, ctx.pill("⚙  Calibrate") { cb.onCalibrate() }))
-        addView(row(boardBtn))
+        addView(grid(
+            ActionButton(ctx, Icons.Icon.FLIP, "Flip") { cb.onFlip() },
+            ActionButton(ctx, Icons.Icon.CLEAR, "Clear") { cb.onClear() },
+            ActionButton(ctx, Icons.Icon.STOP, "Stop") { cb.onStop() },
+            areaBtn))
+        addView(grid(volBtn, speedBtn, ActionButton(ctx, Icons.Icon.CALIBRATE, "Calibrate") { cb.onCalibrate() }, boardBtn))
 
         preview.visibility = if (prefs.previewOpen) View.VISIBLE else View.GONE
-        addView(preview, LayoutParams(ctx.dp(200), ctx.dp(200)).apply { topMargin = ctx.dp(10); gravity = Gravity.CENTER_HORIZONTAL })
+        boardBtn.setActive(prefs.previewOpen)
+        addView(preview, LayoutParams(ctx.dp(210), ctx.dp(210)).apply { topMargin = ctx.dp(10); gravity = Gravity.CENTER_HORIZONTAL })
         refresh()
     }
 
-    private fun iconBtn(t: String, size: Float, onClick: () -> Unit) = TextView(ctx).apply {
-        text = t; setTextColor(C_TEXT); textSize = size; gravity = Gravity.CENTER
-        background = roundBg(C_BTN, ctx.dp(10).toFloat())
-        setOnClickListener { onClick() }
-    }
-
-    private fun row(vararg v: View): LinearLayout = LinearLayout(ctx).apply {
+    private fun grid(vararg v: View): LinearLayout = LinearLayout(ctx).apply {
         orientation = HORIZONTAL
-        for (x in v) addView(x, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            rightMargin = ctx.dp(8)
+        for ((i, x) in v.withIndex()) addView(x, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+            if (i > 0) leftMargin = ctx.dp(8)
         })
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(8) }
     }
@@ -132,28 +141,27 @@ class PanelView(
         val open = preview.visibility != View.VISIBLE
         preview.visibility = if (open) View.VISIBLE else View.GONE
         prefs.previewOpen = open
+        boardBtn.setActive(open)
     }
 
     fun setStatus(t: String) { status.text = t }
     fun setInfo(t: String) { info.text = t }
-
-    /** pct < 0 = kosongkan batang */
     fun setWin(pct: Float, label: String) { if (pct < 0f) winBar.clear() else winBar.set(pct, label) }
+    fun setPreview(squares: Array<CharArray>?, bottomWhite: Boolean, move: String?) { preview.set(squares, bottomWhite, move) }
 
-    fun setPreview(squares: Array<CharArray>?, bottomWhite: Boolean, move: String?) {
-        preview.set(squares, bottomWhite, move)
-    }
-
-    /** Muat ulang label dari Prefs. */
     fun refresh() {
         seek.progress = (prefs.elo - 1350) / 50
+        side.selected = if (prefs.whiteToMove) 0 else 1
         updateLabels()
     }
 
     private fun updateLabels() {
-        levelLabel.text = "Player level: Elo ${prefs.elo}  •  ${Prefs.levelName(prefs.elo)}"
-        sideBtn.text = "◐  Side: " + (if (prefs.whiteToMove) "White" else "Black")
-        volBtn.text = if (prefs.volumeKeys) "🔊  Volume" else "🔇  Volume"
-        areaBtn.text = if (prefs.area != null) "⛶  Area ✓" else "⛶  Area"
+        levelLabel.text = "Player level  ·  Elo ${prefs.elo}  ·  ${Prefs.levelName(prefs.elo)}"
+        side.selected = if (prefs.whiteToMove) 0 else 1
+        volBtn.setIcon(if (prefs.volumeKeys) Icons.Icon.VOL_ON else Icons.Icon.VOL_OFF)
+        volBtn.setActive(prefs.volumeKeys)
+        areaBtn.setActive(prefs.area != null)
+        areaBtn.setLabel(if (prefs.area != null) "Area set" else "Area")
+        speedBtn.setLabel(speedNames[prefs.speed.coerceIn(0, 3)])
     }
 }

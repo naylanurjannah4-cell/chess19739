@@ -16,7 +16,6 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.enginechess.Prefs
@@ -28,7 +27,7 @@ class MainActivity : Activity() {
 
     private lateinit var prefs: Prefs
     private lateinit var root: LinearLayout
-    private lateinit var startBtn: TextView
+    private lateinit var startBtn: WideButton
     private lateinit var statusTv: TextView
     private lateinit var levelTv: TextView
     private lateinit var chip: TextView
@@ -66,12 +65,12 @@ class MainActivity : Activity() {
         lastCard.visibility = View.VISIBLE
         lastBoard.set(BoardPreviewView.fromFen(fen), prefs.lastBottomWhite, prefs.lastBest)
         val side = if (fen.split(' ').getOrNull(1) == "b") "Black" else "White"
-        lastInfo.text = "$side to move  \u2022  best ${prefs.lastBest ?: "-"}\n${prefs.lastInfo}\n$fen"
+        lastInfo.text = "$side to move  \u00B7  best ${prefs.lastBest ?: "-"}\n${prefs.lastInfo}\n$fen"
     }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = roundBg(C_CARD, dp(20).toFloat())
+        background = roundBg(C_CARD, dpf(22f), C_BORDER, 1)
         setPadding(dp(16), dp(14), dp(16), dp(16))
         root.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
     }
@@ -85,28 +84,11 @@ class MainActivity : Activity() {
         })
     }
 
-    /** Baris tombol pilihan (segmented). */
+    /** Pilihan kapsul gambar sendiri. */
     private fun segmented(parent: LinearLayout, options: List<String>, selected: () -> Int, onPick: (Int) -> Unit) {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val views = ArrayList<TextView>()
-        fun paint() {
-            for ((i, v) in views.withIndex()) {
-                val on = i == selected()
-                v.setTextColor(if (on) Color.BLACK else C_TEXT)
-                v.background = roundBg(if (on) 0xFFF2F2F2.toInt() else C_BTN, dp(12).toFloat())
-            }
-        }
-        for ((i, o) in options.withIndex()) {
-            val v = TextView(this).apply {
-                text = o; textSize = 14f; gravity = Gravity.CENTER
-                setPadding(dp(6), dp(11), dp(6), dp(11))
-                setOnClickListener { onPick(i); paint(); EngineChessService.instance?.refreshPanel() }
-            }
-            views.add(v)
-            row.addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
-        }
-        paint()
-        parent.addView(row)
+        parent.addView(Segmented(this, options, selected()) {
+            onPick(it); EngineChessService.instance?.refreshPanel()
+        }, LinearLayout.LayoutParams(-1, dp(42)))
     }
 
     private fun switchRow(parent: LinearLayout, title: String, sub: String, get: () -> Boolean, set: (Boolean) -> Unit) {
@@ -117,10 +99,7 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(TextView(this).apply { text = title; setTextColor(C_TEXT); textSize = 15f })
         col.addView(TextView(this).apply { text = sub; setTextColor(C_DIM); textSize = 12f })
-        val sw = Switch(this).apply {
-            isChecked = get()
-            setOnCheckedChangeListener { _, c -> set(c); EngineChessService.instance?.refreshPanel() }
-        }
+        val sw = Toggle(this, get()) { c -> set(c); EngineChessService.instance?.refreshPanel() }
         row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(sw)
         parent.addView(row)
@@ -131,8 +110,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, 0, dp(14))
         }
+        header.addView(LogoView(this, 40), LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) })
         header.addView(TextView(this).apply {
-            text = "\u265E  Engine Chess"
+            text = "Engine Chess"
             setTextColor(C_TEXT); textSize = 24f; typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, -2, 1f))
         chip = TextView(this).apply {
@@ -156,6 +136,9 @@ class MainActivity : Activity() {
         val seek = SeekBar(this).apply {
             max = 41
             progress = (prefs.elo - 1350) / 50
+            progressTintList = android.content.res.ColorStateList.valueOf(C_ACCENT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(C_ACCENT)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(C_BORDER)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                     if (fromUser) prefs.elo = 1350 + p * 50
@@ -172,7 +155,7 @@ class MainActivity : Activity() {
         c1.addView(TextView(this).apply {
             text = "Stockfish 11  —  bundled, runs on your phone (offline)"
             setTextColor(C_TEXT); textSize = 14f
-            background = roundBg(C_BTN, dp(12).toFloat())
+            background = roundBg(C_BTN, dpf(14f), C_BORDER, 1)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         })
         c1.addView(TextView(this).apply {
@@ -199,13 +182,7 @@ class MainActivity : Activity() {
             { prefs.volumeKeys }) { prefs.volumeKeys = it }
 
         // --- Start
-        startBtn = TextView(this).apply {
-            textSize = 17f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setTextColor(Color.BLACK)
-            background = roundBg(0xFFF2F2F2.toInt(), dp(18).toFloat())
-            setPadding(dp(14), dp(16), dp(14), dp(16))
-            setOnClickListener { onStartClicked() }
-        }
+        startBtn = WideButton(this, Icons.Icon.PLAY, "Start", true) { onStartClicked() }
         root.addView(startBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         statusTv = TextView(this).apply {
             setTextColor(C_DIM); textSize = 13f; gravity = Gravity.CENTER
@@ -221,21 +198,21 @@ class MainActivity : Activity() {
         lastInfo = TextView(this).apply { setTextColor(C_DIM); textSize = 13f; setPadding(0, dp(10), 0, dp(8)) }
         lastCard.addView(lastInfo)
         val lastRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        lastRow.addView(pill("Copy FEN") {
+        lastRow.addView(WideButton(this, Icons.Icon.COPY, "Copy FEN", false) {
             val fen = prefs.lastFen
             if (fen != null) {
                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                     .setPrimaryClip(ClipData.newPlainText("FEN", fen))
                 Toast.makeText(this, "FEN copied", Toast.LENGTH_SHORT).show()
             }
-        })
-        lastRow.addView(pill("Open in Lichess") {
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        lastRow.addView(WideButton(this, Icons.Icon.EXTERNAL, "Lichess", false) {
             val fen = prefs.lastFen
             if (fen != null) {
                 val url = "https://lichess.org/analysis/" + Uri.encode(fen.replace(' ', '_'), "/_-")
                 try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
             }
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         lastCard.addView(lastRow)
         refreshLast()
 
@@ -251,16 +228,16 @@ class MainActivity : Activity() {
         """.trimIndent())
 
         expandable("Advanced", "") { box ->
-            box.addView(this.pill("Reset piece calibration") {
+            box.addView(WideButton(this, Icons.Icon.TRASH, "Reset piece calibration", false) {
                 File(filesDir, EngineChessService.USER_TEMPLATES).delete()
                 EngineChessService.instance?.reloadTemplates()
                 Toast.makeText(this, "Back to default (Chess.com) pieces", Toast.LENGTH_SHORT).show()
-            })
-            box.addView(this.pill("Reset board Area") {
+            }, LinearLayout.LayoutParams(-1, -2))
+            box.addView(WideButton(this, Icons.Icon.AREA, "Reset board Area", false) {
                 prefs.area = null
                 EngineChessService.instance?.refreshPanel()
                 Toast.makeText(this, "Area: automatic", Toast.LENGTH_SHORT).show()
-            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
     }
 
@@ -272,12 +249,16 @@ class MainActivity : Activity() {
             setPadding(0, dp(10), 0, 0)
         })
         fill?.invoke(content)
-        val head = TextView(this).apply {
-            text = "$title   ›"; setTextColor(C_TEXT); textSize = 15f
+        val chev = IconView(this, Icons.Icon.CHEVRON_RIGHT, C_DIM, 20)
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@MainActivity).apply { text = title; setTextColor(C_TEXT); textSize = 15f; typeface = Typeface.DEFAULT_BOLD },
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(chev, LinearLayout.LayoutParams(dp(20), dp(20)))
             setOnClickListener {
                 val open = content.visibility == View.GONE
                 content.visibility = if (open) View.VISIBLE else View.GONE
-                text = if (open) "$title   ⌄" else "$title   ›"
+                chev.set(if (open) Icons.Icon.CHEVRON_DOWN else Icons.Icon.CHEVRON_RIGHT, C_DIM)
             }
         }
         c.addView(head)
@@ -295,14 +276,14 @@ class MainActivity : Activity() {
     private fun updateStart() {
         val svc = EngineChessService.instance
         val on = serviceEnabled() && svc != null
-        chip.text = if (on) "\u25CF  Service on" else "\u25CB  Service off"
-        chip.setTextColor(if (on) 0xFF08130F.toInt() else C_TEXT)
-        chip.background = roundBg(if (on) C_ACCENT else C_BTN, dp(16).toFloat())
+        chip.text = if (on) "Service on" else "Service off"
+        chip.setTextColor(if (on) C_ON_ACCENT else C_DIM)
+        chip.background = roundBg(if (on) C_ACCENT else C_BTN, dpf(16f), C_BORDER, if (on) 0 else 1)
         when {
-            !serviceEnabled() -> { startBtn.text = "▶  Start"; statusTv.text = "Step 1: enable Engine Chess in Accessibility settings." }
-            svc == null -> { startBtn.text = "▶  Start"; statusTv.text = "Service starting... tap Start again in a moment." }
-            svc.isUiVisible() -> { startBtn.text = "■  Stop floating window"; statusTv.text = "Running. Open your chess app." }
-            else -> { startBtn.text = "▶  Start"; statusTv.text = "Ready. Tap Start." }
+            !serviceEnabled() -> { startBtn.set(Icons.Icon.PLAY, "Start"); statusTv.text = "Step 1: enable Engine Chess in Accessibility settings." }
+            svc == null -> { startBtn.set(Icons.Icon.PLAY, "Start"); statusTv.text = "Service starting... tap Start again in a moment." }
+            svc.isUiVisible() -> { startBtn.set(Icons.Icon.STOP, "Stop floating window"); statusTv.text = "Running. Open your chess app." }
+            else -> { startBtn.set(Icons.Icon.PLAY, "Start"); statusTv.text = "Ready. Tap Start." }
         }
     }
 
