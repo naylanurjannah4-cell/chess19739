@@ -23,7 +23,7 @@ class PanelView(
         fun onStop()
         fun onArea()
         fun onAreaClear()
-        fun onVolume()
+        fun onMarkers()
         fun onCalibrate()
         fun onCollapse()
         fun onClose()
@@ -115,7 +115,7 @@ class PanelView(
         addView(WideButton(ctx, Icons.Icon.CAMERA, "Analyze now", true) { cb.onAnalyze() },
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(6) })
 
-        volBtn = ActionButton(ctx, Icons.Icon.VOL_ON, "Volume") { cb.onVolume() }
+        volBtn = ActionButton(ctx, Icons.Icon.ARROW, "Arrows") { cb.onMarkers() }
         areaBtn = ActionButton(ctx, Icons.Icon.AREA, "Area") { cb.onArea() }
         areaBtn.setOnLongClickListener { cb.onAreaClear(); true }
         speedBtn = ActionButton(ctx, Icons.Icon.BOLT, "Smart") {
@@ -167,8 +167,9 @@ class PanelView(
     private fun updateLabels() {
         levelLabel.text = "Player level  ·  Elo ${prefs.elo}  ·  ${Prefs.levelName(prefs.elo)}"
         side.selected = if (prefs.whiteToMove) 0 else 1
-        volBtn.setIcon(if (prefs.volumeKeys) Icons.Icon.VOL_ON else Icons.Icon.VOL_OFF)
-        volBtn.setActive(prefs.volumeKeys)
+        volBtn.setLabel(if (prefs.arrows) "Arrows" else "Squares")
+        volBtn.setIcon(if (prefs.arrows) Icons.Icon.ARROW else Icons.Icon.BOARD)
+        volBtn.setActive(true)
         areaBtn.setActive(prefs.area != null)
         areaBtn.setLabel(if (prefs.area != null) "Area set" else "Area")
         speedBtn.setLabel(speedNames[prefs.speed.coerceIn(0, 3)])

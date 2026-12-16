@@ -1,6 +1,13 @@
 package com.enginechess.service
 
-import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjectionManager
+import android.os.IBinder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -8,14 +15,10 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.PixelFormat
-import android.view.Display
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityEvent
 import android.os.Handler
 import android.util.Log
 import android.os.Looper
@@ -33,6 +36,7 @@ import com.enginechess.engine.Engine
 import com.enginechess.engine.Speed
 import com.enginechess.ui.AreaPickerView
 import com.enginechess.ui.DragTouch
+import com.enginechess.ui.MainActivity
 import com.enginechess.ui.MarkerView
 import com.enginechess.ui.PanelView
 import com.enginechess.ui.dp
@@ -41,16 +45,24 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Layanan aksesibilitas: jendela mengambang + potret layar + overlay panah.
- * Tidak membaca isi aplikasi lain (canRetrieveWindowContent = false).
+ * Layanan latar depan: jendela mengambang ("Tampilkan di atas aplikasi lain") + potret layar
+ * lewat MediaProjection (satu potretan per tekan Analyze) + overlay panah.
+ * Tidak memakai Aksesibilitas dan tidak membaca isi aplikasi lain.
  */
-class EngineChessService : AccessibilityService() {
+class EngineChessService : Service() {
 
     companion object {
         @Volatile var instance: EngineChessService? = null
         const val USER_TEMPLATES = "templates_user.txt"
         const val DEFAULT_TEMPLATES = "templates_default.txt"
+        const val EXTRA_CODE = "code"
+        const val EXTRA_DATA = "data"
+        const val ACTION_STOP = "com.enginechess.STOP"
+        private const val CHANNEL = "engine_chess"
+        private const val NOTIF_ID = 7
     }
+
+    private var capturer: ScreenCapture? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val vision = Executors.newSingleThreadExecutor()
@@ -80,15 +92,66 @@ class EngineChessService : AccessibilityService() {
 
     // ---------------------------------------------------------------- siklus hidup
 
-    override fun onServiceConnected() {
-        super.onServiceConnected()
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
         instance = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = Prefs(this)
         posX = dp(12)
         posY = dp(140)
-        Log.i("EngineChess", "service connected")
+        Log.i("EngineChess", "service created")
         registerDebugHooks()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { shutdown(); return START_NOT_STICKY }
+        val code = intent?.getIntExtra(EXTRA_CODE, 0) ?: 0
+        val data = intent?.getParcelableExtra<Intent>(EXTRA_DATA)
+        startAsForeground()
+        if (capturer == null && data != null) {
+            try {
+                val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                val proj = mpm.getMediaProjection(code, data)
+                capturer = ScreenCapture(this, proj).also { c ->
+                    c.onStopped = { Log.i("EngineChess", "capture permission ended"); shutdown() }
+                }
+                Log.i("EngineChess", "screen capture ready")
+            } catch (e: Exception) {
+                Log.e("EngineChess", "projection failed", e)
+                Toast.makeText(this, "Screen capture permission failed: ${e.message}", Toast.LENGTH_LONG).show()
+                shutdown(); return START_NOT_STICKY
+            }
+        }
+        if (capturer == null) { shutdown(); return START_NOT_STICKY }
+        showUi()
+        return START_NOT_STICKY
+    }
+
+    private fun startAsForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Engine Chess", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1, Intent(this, EngineChessService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(com.enginechess.R.drawable.ic_launcher_foreground)
+            .setContentTitle("Engine Chess is running")
+            .setContentText("Floating window active. Tap to open settings.")
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        else startForeground(NOTIF_ID, n)
+    }
+
+    /** Tutup jendela, lepas izin potret layar, dan hentikan layanan. */
+    fun shutdown() {
+        hideUi()
+        capturer?.release(); capturer = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     /** Hanya untuk build debug: memungkinkan tes otomatis (adb) memicu panel & analisa tanpa mengetuk layar. */
@@ -100,11 +163,12 @@ class EngineChessService : AccessibilityService() {
             override fun onReceive(c: Context?, i: Intent?) {
                 when (i?.action) {
                     "com.enginechess.DEBUG_SHOW" -> main.post { showUi() }
+                    "com.enginechess.DEBUG_STOP" -> main.post { shutdown() }
                     "com.enginechess.DEBUG_ANALYZE" -> main.post { analyzeNow() }
                 }
             }
         }
-        val f = IntentFilter().apply { addAction("com.enginechess.DEBUG_SHOW"); addAction("com.enginechess.DEBUG_ANALYZE") }
+        val f = IntentFilter().apply { addAction("com.enginechess.DEBUG_SHOW"); addAction("com.enginechess.DEBUG_ANALYZE"); addAction("com.enginechess.DEBUG_STOP") }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_EXPORTED) else registerReceiver(r, f)
         debugReceiver = r
     }
@@ -123,19 +187,11 @@ class EngineChessService : AccessibilityService() {
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
-
-    override fun onUnbind(intent: Intent?): Boolean {
+    override fun onDestroy() {
         debugReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         debugReceiver = null
         hideUi()
-        instance = null
-        return super.onUnbind(intent)
-    }
-
-    override fun onDestroy() {
-        hideUi()
+        capturer?.release(); capturer = null
         instance = null
         super.onDestroy()
     }
@@ -143,8 +199,6 @@ class EngineChessService : AccessibilityService() {
     // ---------------------------------------------------------------- tampilan
 
     fun isUiVisible() = uiVisible
-
-    fun toggleUi() { if (uiVisible) hideUi() else showUi() }
 
     fun showUi() {
         if (uiVisible || !::wm.isInitialized) return
@@ -188,7 +242,7 @@ class EngineChessService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         return WindowManager.LayoutParams(
-            w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT
+            w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -259,10 +313,10 @@ class EngineChessService : AccessibilityService() {
         override fun onStop() = stopAnalysis()
         override fun onArea() = pickArea()
         override fun onAreaClear() { prefs.area = null; panel?.refresh(); status("Area: automatic") }
-        override fun onVolume() { prefs.volumeKeys = !prefs.volumeKeys; panel?.refresh(); status("Volume buttons " + if (prefs.volumeKeys) "ON (down = analyze, up = clear, hold up = side)" else "OFF") }
+        override fun onMarkers() { prefs.arrows = !prefs.arrows; panel?.refresh(); status("Markers: " + if (prefs.arrows) "Arrows" else "Squares") }
         override fun onCalibrate() = calibrateNow()
         override fun onCollapse() { Log.i("EngineChess", "click: collapse"); showFab() }
-        override fun onClose() { Log.i("EngineChess", "click: close"); hideUi() }
+        override fun onClose() { Log.i("EngineChess", "click: close"); shutdown() }
         override fun onSide() = toggleSide()
         override fun onDrag(dx: Int, dy: Int) = movePos(dx, dy)
     }
@@ -300,32 +354,6 @@ class EngineChessService : AccessibilityService() {
         wm.addView(v, overlayParams(s[0], s[1], true))
     }
 
-    // ---------------------------------------------------------------- tombol volume (opsional)
-
-    private var upLongFired = false
-    private val upLongRun = Runnable { upLongFired = true; toggleSide() }
-
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (!uiVisible || !prefs.volumeKeys) return false
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) main.post { analyzeNow() }
-                return true
-            }
-            KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    upLongFired = false
-                    main.postDelayed(upLongRun, 600)
-                } else if (event.action == KeyEvent.ACTION_UP) {
-                    main.removeCallbacks(upLongRun)
-                    if (!upLongFired) main.post { clearMarkers() }
-                }
-                return true
-            }
-        }
-        return false
-    }
-
     // ---------------------------------------------------------------- analisis
 
     private fun hideForCapture() {
@@ -353,7 +381,7 @@ class EngineChessService : AccessibilityService() {
 
     private fun capture(calibrate: Boolean) {
         val now = System.currentTimeMillis()
-        if (now - lastCaptureAt < 1200) { status("One moment... (screenshots are limited to 1 per second)"); return }
+        if (now - lastCaptureAt < 1200) { status("One moment..."); return }
         lastCaptureAt = now
         busy = true
         main.removeCallbacks(busyWatchdog)
@@ -364,37 +392,12 @@ class EngineChessService : AccessibilityService() {
         status(if (calibrate) "Calibrating..." else "Capturing screen...")
         hideForCapture()
         main.postDelayed({
-            try {
-                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
-                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
-                        val hb = result.hardwareBuffer
-                        var soft: Bitmap? = null
-                        try {
-                            val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
-                            soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                            hw?.recycle()
-                        } finally {
-                            hb.close()
-                        }
-                        restoreAfterCapture()
-                        if (soft == null) { busy = false; status("Could not read the screenshot."); return }
-                        val w = soft.width
-                        val h = soft.height
-                        val px = IntArray(w * h)
-                        soft.getPixels(px, 0, w, 0, 0, w, h)
-                        soft.recycle()
-                        vision.execute { if (calibrate) doCalibrate(px, w, h) else doAnalyze(px, w, h) }
-                    }
-
-                    override fun onFailure(errorCode: Int) {
-                        restoreAfterCapture()
-                        busy = false
-                        status(if (errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT)
-                            "Too fast - wait a second and try again." else "Screenshot failed (code $errorCode).")
-                    }
-                })
-            } catch (e: Exception) {
-                restoreAfterCapture(); busy = false; status("Screenshot error: ${e.message}")
+            val c = capturer
+            if (c == null) { restoreAfterCapture(); busy = false; status("Screen capture is not active. Start again from the app."); return@postDelayed }
+            c.capture { px, w, h ->
+                restoreAfterCapture()
+                if (px == null) { busy = false; status("Could not capture the screen. Try again."); return@capture }
+                vision.execute { if (calibrate) doCalibrate(px, w, h) else doAnalyze(px, w, h) }
             }
         }, 200)
     }

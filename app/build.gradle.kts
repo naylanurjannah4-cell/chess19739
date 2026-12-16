@@ -10,10 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "com.enginechess"
-        minSdk = 30            // AccessibilityService.takeScreenshot butuh Android 11+
+        minSdk = 30            // MediaProjection + jendela overlay
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.4"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

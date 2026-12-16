@@ -125,3 +125,12 @@ Hasil uji dengan 41 tema x 5 warna papan (brown, green, blue, purple, gray): 444
 nyaris sewarna dengan petak terang (mis. tema pirouetti di papan biru).
 Tema di luar daftar (mis. tema 3D/kaca Chess.com selain default): jalankan **Calibrate** pada posisi awal, templat pribadi diprioritaskan.
 Alat pembuat templat: `tools/theme_gen.py` (render) + `tools/ThemeTool.kt` (gen/eval).
+
+## Tanpa Aksesibilitas (v1.4)
+Izin **Aksesibilitas tidak dipakai lagi**. Sekarang:
+- Jendela mengambang memakai izin **"Tampilkan di atas aplikasi lain"** (SYSTEM_ALERT_WINDOW).
+- Potret layar memakai **MediaProjection** (dialog "mulai merekam layar" muncul setiap kali menekan Start; di Android 14+ memang wajib begitu).
+  Layar hanya diambil satu bingkai setiap menekan Analyze; di antara itu tidak ada perekaman.
+- Layanan berjalan sebagai layanan latar depan dengan notifikasi (ada tombol Stop). Tombol close (✕) di panel juga menghentikan semuanya.
+- Konsekuensi: tombol volume tidak bisa lagi dipakai sebagai pintasan (itu hanya bisa lewat Aksesibilitas). Pengaturan "Volume buttons" dihapus;
+  tombol di panel diganti pengalih Arrows/Squares.

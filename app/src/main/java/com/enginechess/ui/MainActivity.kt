@@ -6,6 +6,9 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -53,10 +56,18 @@ class MainActivity : Activity() {
         build()
     }
 
+    private var autoStarted = false
+
     override fun onResume() {
         super.onResume()
         updateStart()
         refreshLast()
+        // hanya build debug: tes otomatis (adb) bisa memulai tanpa mengetuk layar
+        if (!autoStarted && intent?.getBooleanExtra("auto_start", false) == true &&
+            applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            autoStarted = true
+            onStartClicked()
+        }
     }
 
     private fun refreshLast() {
@@ -186,8 +197,6 @@ class MainActivity : Activity() {
         segmented(c2, listOf("Green / Yellow / Red", "Blue / Orange / Purple"), { prefs.palette }) { prefs.palette = it }
 
         switchRow(c2, "Show percentages", "a number on each marker", { prefs.showPercent }) { prefs.showPercent = it }
-        switchRow(c2, "Volume buttons", "Down = analyze / pause, Up = clear, hold Up = switch side",
-            { prefs.volumeKeys }) { prefs.volumeKeys = it }
 
         // --- Start
         startBtn = WideButton(this, Icons.Icon.PLAY, "Start", true) { onStartClicked() }
@@ -226,10 +235,10 @@ class MainActivity : Activity() {
 
         // --- How to use / Advanced
         expandable("How to use", """
-            1. Tap Start and enable "Engine Chess" in Accessibility settings (one time).
-            2. Open your chess app. A floating panel / camera button appears.
+            1. Tap Start. Allow "Display over other apps" once, then allow screen capture when asked.
+            2. Open your chess app. A floating panel / camera button appears. A notification shows while it runs (tap Stop there to end).
             3. FIRST TIME: start a new game (starting position) and tap Calibrate. This teaches the app your piece set.
-            4. Tap the camera button or "Analyze now". The app takes ONE screenshot, finds the board, and draws the 3 best moves with win %.
+            4. Tap the camera button or "Analyze now". The app captures ONE frame of the screen, finds the board, and draws the 3 best moves with win %.
             5. Flip = board shown from the other side. Side = whose move it is. Area = drag a box around the board if auto-detect fails (long-press Area to reset).
             6. The "–" button shrinks the panel to a camera button. Long-press the camera button to open the panel again.
             Use it for analysis, practice and games against bots. Do not use it in rated games against people: that is cheating.
@@ -273,40 +282,55 @@ class MainActivity : Activity() {
         c.addView(content)
     }
 
-    private fun serviceEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val cn = ComponentName(this, EngineChessService::class.java)
-        return enabled.split(':').any {
-            it.equals(cn.flattenToString(), true) || it.equals(cn.flattenToShortString(), true)
-        }
-    }
+    private fun running() = EngineChessService.instance?.isUiVisible() == true
 
     private fun updateStart() {
-        val svc = EngineChessService.instance
-        val on = serviceEnabled() && svc != null
-        chip.text = if (on) "Service on" else "Service off"
+        val on = running()
+        chip.text = if (on) "Running" else "Stopped"
         chip.setTextColor(if (on) C_ON_ACCENT else C_DIM)
         chip.background = roundBg(if (on) C_ACCENT else C_BTN, dpf(16f), C_BORDER, if (on) 0 else 1)
         when {
-            !serviceEnabled() -> { startBtn.set(Icons.Icon.PLAY, "Start"); statusTv.text = "Step 1: enable Engine Chess in Accessibility settings." }
-            svc == null -> { startBtn.set(Icons.Icon.PLAY, "Start"); statusTv.text = "Service starting... tap Start again in a moment." }
-            svc.isUiVisible() -> { startBtn.set(Icons.Icon.STOP, "Stop floating window"); statusTv.text = "Running. Open your chess app." }
-            else -> { startBtn.set(Icons.Icon.PLAY, "Start"); statusTv.text = "Ready. Tap Start." }
+            on -> { startBtn.set(Icons.Icon.STOP, "Stop floating window"); statusTv.text = "Running. Open your chess app." }
+            !Settings.canDrawOverlays(this) -> { startBtn.set(Icons.Icon.PLAY, "Start"); statusTv.text = "Step 1: allow \"Display over other apps\", then come back." }
+            else -> { startBtn.set(Icons.Icon.PLAY, "Start"); statusTv.text = "Ready. Tap Start, then allow screen capture." }
         }
     }
 
+    private val reqCapture = 41
+
     private fun onStartClicked() {
-        if (!serviceEnabled()) {
-            Toast.makeText(this, "Turn on \"Engine Chess\", then come back", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            return
-        }
         val svc = EngineChessService.instance
-        if (svc == null) {
-            Toast.makeText(this, "Service is starting, try again", Toast.LENGTH_SHORT).show()
+        if (svc != null && svc.isUiVisible()) { svc.shutdown(); updateStart(); return }
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Turn on \"Display over other apps\" for Engine Chess, then come back", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        svc.toggleUi()
-        updateStart()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 42)
+            return
+        }
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(mpm.createScreenCaptureIntent(), reqCapture)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 42) onStartClicked()   // lanjut walau notifikasi ditolak (layanan tetap jalan)
+    }
+
+    @Deprecated("dipakai untuk izin potret layar")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != reqCapture) return
+        if (resultCode != RESULT_OK || data == null) {
+            Toast.makeText(this, "Screen capture was not allowed", Toast.LENGTH_LONG).show()
+            return
+        }
+        val i = Intent(this, EngineChessService::class.java)
+            .putExtra(EngineChessService.EXTRA_CODE, resultCode)
+            .putExtra(EngineChessService.EXTRA_DATA, data)
+        startForegroundService(i)
+        statusTv.postDelayed({ updateStart() }, 700)
     }
 }
