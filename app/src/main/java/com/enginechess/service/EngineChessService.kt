@@ -262,12 +262,14 @@ class EngineChessService : Service() {
 
     private fun showPanel() {
         removeSafely(fab); fab = null
+        val blurOn = Look.glass && Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled
+        Look.blur = blurOn
         val p = PanelView(this, prefs, panelCallbacks)
         val lp = overlayParams(dp(320), WindowManager.LayoutParams.WRAP_CONTENT, true).apply {
             flags = flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
             x = posX; y = posY
             // Liquid Glass: kaburkan isi di belakang jendela panel (Android 12+ bila perangkat mengizinkan)
-            if (Look.glass && Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled) {
+            if (blurOn) {
                 flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
                 blurBehindRadius = dp(28)
             }

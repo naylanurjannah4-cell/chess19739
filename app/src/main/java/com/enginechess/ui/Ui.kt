@@ -86,7 +86,11 @@ class DragTouch(
 
 
 /** Gaya tampilan: true = "Liquid Glass" (kaca buram transparan), false = gelap polos. */
-object Look { @Volatile var glass = true }
+object Look {
+    @Volatile var glass = true
+    /** true bila jendela mengambang benar-benar bisa mengaburkan isi di belakangnya (Android 12+ dan diizinkan perangkat) */
+    @Volatile var blur = false
+}
 
 /** Permukaan kaca: tinta gelap tipis + kilau lembut dari atas + bingkai cahaya tipis. */
 fun glassBg(radiusPx: Float, tint: Int = 0xA0121A24.toInt(), rim: Int = 0x55FFFFFF, sheenTop: Int = 0x30FFFFFF): Drawable {
@@ -98,7 +102,7 @@ fun glassBg(radiusPx: Float, tint: Int = 0xA0121A24.toInt(), rim: Int = 0x55FFFF
 
 fun cardBg(r: Float): Drawable = if (Look.glass) glassBg(r) else roundBg(C_CARD, r, C_BORDER, 1)
 
-fun panelBg(r: Float): Drawable = if (Look.glass) glassBg(r, 0xB00C121A.toInt(), 0x66FFFFFF, 0x38FFFFFF) else roundBg(0xF2101419.toInt(), r, C_BORDER, 1)
+fun panelBg(r: Float): Drawable = if (Look.glass) glassBg(r, if (Look.blur) 0xA80C121A.toInt() else 0xF20C121A.toInt(), 0x66FFFFFF, if (Look.blur) 0x38FFFFFF else 0x22FFFFFF) else roundBg(0xF2101419.toInt(), r, C_BORDER, 1)
 
 fun btnBg(r: Float, on: Boolean = false): Drawable = when {
     Look.glass && on -> glassBg(r, 0x6629D69B, 0xAA3DDC97.toInt(), 0x30FFFFFF)
