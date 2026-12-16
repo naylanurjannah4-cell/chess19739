@@ -107,3 +107,11 @@ diuji di Linux (UCI, MultiPV, bestmove).
 
 Stockfish: GPLv3 (lihat `app/src/main/cpp/stockfish/Copying.txt`). Karena itu project ini ikut
 dibagikan dengan source-nya.
+
+
+## Otak baru: Fast Checkmate (v1.2)
+Pilih **Brain** di layar utama atau di panel mengambang: *Standard* (Stockfish biasa) atau *Fast Checkmate* (tujuan: menang secepat mungkin).
+Cara kerja: Stockfish mencari 6 kandidat (MultiPV, kekuatan penuh). Mat paksa tercepat selalu dipilih. Jika belum ada mat, kandidat yang masih aman
+(evaluasi tidak turun lebih dari 0,8-1,5 pion dari terbaik, dan tidak pernah memilih langkah yang membuat posisi kalah) diurutkan ulang
+dengan bonus skak beruntun, tangkapan, dan tekanan ke petak di sekitar raja lawan (variasi dimainkan di papan). Level Elo diabaikan.
+Kode: `core/FastCheckmate.kt` (dites di `tools/CoreSelfTest.kt`).

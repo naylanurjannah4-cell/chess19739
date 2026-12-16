@@ -95,6 +95,7 @@ object Engine {
         fen: String,
         speed: Speed,
         elo: Int,
+        fastCheckmate: Boolean = false,
         onProgress: (depth: Int, cp: Int?, mate: Int?) -> Unit,
         onDone: (AnalysisResult) -> Unit
     ) {
@@ -106,10 +107,13 @@ object Engine {
             cancelRequested = false
             searching = true
             try {
-                val limited = elo < 2850
+                val limited = !fastCheckmate && elo < 2850
+                val multi = if (fastCheckmate) 6 else 3
+                val moveTime = if (fastCheckmate) maxOf(speed.maxMs, 1500) else speed.maxMs
                 if (needNewGame) { NativeStockfish.nativeSend("ucinewgame"); needNewGame = false }
                 NativeStockfish.nativeSend("setoption name UCI_LimitStrength value $limited")
                 if (limited) NativeStockfish.nativeSend("setoption name UCI_Elo value ${elo.coerceIn(1350, 2850)}")
+                NativeStockfish.nativeSend("setoption name MultiPV value $multi")
                 // sinkronkan: pastikan opsi diproses & tidak ada sisa keluaran lama
                 NativeStockfish.nativeSend("isready")
                 if (!waitFor(4000) { it == "readyok" }) {
@@ -118,7 +122,7 @@ object Engine {
                 }
                 while (NativeStockfish.nativeRead(1) != null) { /* buang sisa */ }
                 NativeStockfish.nativeSend("position fen $fen")
-                NativeStockfish.nativeSend("go movetime ${speed.maxMs}")
+                NativeStockfish.nativeSend("go movetime $moveTime")
 
                 val t0 = System.currentTimeMillis()
                 val best = HashMap<Int, PvLine>()
@@ -128,7 +132,7 @@ object Engine {
                 var stopSent = false
                 var early = false
                 var maxDepth = 0
-                val deadline = t0 + speed.maxMs + 6000L
+                val deadline = t0 + moveTime + 6000L
                 while (true) {
                     val line = NativeStockfish.nativeRead(200)
                     val now = System.currentTimeMillis()
@@ -152,7 +156,12 @@ object Engine {
                             onProgress(pl.depth, pl.cp, pl.mate)
                         }
                         // berhenti lebih awal bila hasil sudah mantap (hemat baterai)
-                        if (speed.adaptive && !stopSent && !cancelRequested &&
+                        if (fastCheckmate && !stopSent && !cancelRequested && pl.mate != null && pl.mate > 0 &&
+                            topByDepth.size >= 3 && topByDepth.takeLast(3).all { it == pl.move }
+                        ) {
+                            NativeStockfish.nativeSend("stop"); stopSent = true; early = true
+                        }
+                        if (!fastCheckmate && speed.adaptive && !stopSent && !cancelRequested &&
                             shouldStopEarly(topByDepth, best, now - t0, speed)
                         ) {
                             NativeStockfish.nativeSend("stop"); stopSent = true; early = true
@@ -160,9 +169,10 @@ object Engine {
                     }
                 }
 
-                var lines = best.values.sortedBy { it.multipv }.take(4)
+                var lines = best.values.sortedBy { it.multipv }.take(if (fastCheckmate) 6 else 4)
+                if (fastCheckmate) lines = com.enginechess.core.FastCheckmate.rank(fen, lines, 3)
                 // Pada level < 2850 Stockfish sengaja memilih langkah "manusiawi": jadikan itu rekomendasi utama
-                if (limited && bestMove != null && lines.isNotEmpty() && lines[0].move != bestMove) {
+                if (!fastCheckmate && limited && bestMove != null && lines.isNotEmpty() && lines[0].move != bestMove) {
                     val pick = lines.firstOrNull { it.move == bestMove }
                     if (pick != null) lines = listOf(pick) + lines.filter { it !== pick }
                 }

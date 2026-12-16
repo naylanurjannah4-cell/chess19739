@@ -496,7 +496,7 @@ class EngineChessService : AccessibilityService() {
         }
 
         val speed = Speed.of(prefs.speed)
-        Engine.analyze(fen, speed, prefs.elo,
+        Engine.analyze(fen, speed, prefs.elo, prefs.brain == 1,
             onProgress = { depth, cp, mate ->
                 val ev = when { mate != null -> "mate $mate"; cp != null -> "%+.2f".format(cp / 100f); else -> "" }
                 main.post { panel?.setInfo("depth $depth  \u2022  $ev") }
@@ -541,7 +541,8 @@ class EngineChessService : AccessibilityService() {
         val extra = if (notes.isEmpty()) "" else "  (${notes.joinToString(", ")})"
         status("Best: ${m.substring(0, 2)} \u2192 ${m.substring(2, 4)}$promo$extra")
         val secs = "%.1f".format(res.elapsedMs / 1000f)
-        val info = "depth ${res.depth}  \u2022  $evalText  \u2022  ${secs}s" + if (res.stoppedEarly) "  \u2022  stable" else ""
+        val brainTag = if (prefs.brain == 1) "Fast Checkmate  \u2022  " else ""
+        val info = brainTag + "depth ${res.depth}  \u2022  $evalText  \u2022  ${secs}s" + if (res.stoppedEarly) "  \u2022  stable" else ""
         panel?.setInfo(info)
         panel?.setWin(bestPct, "${bestPct.toInt()}%  ${if (whiteToMove) "White" else "Black"} to move")
         panel?.setPreview(squares, bottomWhite, m)

@@ -130,6 +130,14 @@ class MainActivity : Activity() {
             prefs.flipped = it == 1
         }
 
+        label(c1, "BRAIN")
+        segmented(c1, listOf("Standard", "Fast Checkmate"), { prefs.brain }) { prefs.brain = it }
+        c1.addView(TextView(this).apply {
+            text = "Fast Checkmate: goal is to win quickly. Shortest forced mate first; otherwise the safe move that keeps checking, capturing and pressuring the enemy king. Plays at full strength (ignores Player level)."
+            setTextColor(C_DIM); textSize = 12f
+            setPadding(0, dp(6), 0, 0)
+        })
+
         label(c1, "PLAYER LEVEL")
         levelTv = TextView(this).apply { setTextColor(C_TEXT); textSize = 15f }
         c1.addView(levelTv)

@@ -119,6 +119,23 @@ fun main(args: Array<String>) {
     check("win% mate = 100/0", PvLine(1, 1, null, 3, listOf("e2e4")).winPercent == 100f && PvLine(1, 1, null, -2, listOf("e2e4")).winPercent == 0f)
     check("uci parse mate", Uci.parseInfo("info depth 9 multipv 1 score mate -2 pv a1a2")?.mate == -2)
 
+    // Fast Checkmate
+    val scholar = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
+    val ps = FastCheckmate.parseFen(scholar)!!
+    check("fc parse", ps.whiteToMove && ps.squares[0][4] == 'K' && ps.squares[4][7] == 'Q')
+    val (afterQxf7, cap) = FastCheckmate.apply(ps.squares, "h5f7")
+    check("fc apply capture+check", cap && afterQxf7[6][5] == 'Q' && Fen.inCheck(afterQxf7, false))
+    val mateL = PvLine(3, 10, null, 1, listOf("h5f7"))
+    val quiet = PvLine(1, 10, 50, null, listOf("g1f3", "f6h5"))
+    val chkL = PvLine(2, 10, 30, null, listOf("c4f7", "e8f7", "h5f7"))
+    val bad = PvLine(4, 10, -300, null, listOf("h5h7", "h8h7"))
+    check("fc mate first", FastCheckmate.rank(scholar, listOf(quiet, chkL, mateL), 3).first() === mateL)
+    val r2 = FastCheckmate.rank(scholar, listOf(quiet, chkL, bad), 3)
+    check("fc prefers forcing line within margin", r2.first() === chkL)
+    val q2 = PvLine(1, 10, 200, null, listOf("g1f3", "f6h5")); val c2 = PvLine(2, 10, -100, null, listOf("c4f7", "e8f7", "h5f7"))
+    check("fc keeps safe move when forcing one loses eval", FastCheckmate.rank(scholar, listOf(q2, c2), 3).first() === q2)
+    check("fc shorter mate wins", FastCheckmate.rank(scholar, listOf(PvLine(1, 10, null, 4, listOf("g1f3")), PvLine(2, 10, null, 1, listOf("h5f7"))), 3).first().mate == 1)
+
     // kecepatan
     val t0 = System.nanoTime()
     repeat(5) { readFen("$dir/f_083.png", t) }

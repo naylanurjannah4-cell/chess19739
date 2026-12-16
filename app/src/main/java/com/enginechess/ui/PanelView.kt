@@ -38,6 +38,7 @@ class PanelView(
     private val winBar = WinBar(ctx)
     private val preview = BoardPreviewView(ctx)
     private val side: Segmented
+    private val brain: Segmented
     private val volBtn: ActionButton
     private val areaBtn: ActionButton
     private val speedBtn: ActionButton
@@ -85,6 +86,13 @@ class PanelView(
             letterSpacing = 0.1f; setPadding(0, ctx.dp(12), 0, ctx.dp(6))
         })
         addView(side, LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(42)))
+
+        addView(TextView(ctx).apply {
+            text = "BRAIN"; setTextColor(C_DIM); textSize = 10f; typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.1f; setPadding(0, ctx.dp(12), 0, ctx.dp(6))
+        })
+        brain = Segmented(ctx, listOf("Standard", "Fast Checkmate"), prefs.brain) { prefs.brain = it }
+        addView(brain, LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(42)))
 
         levelLabel.apply { setTextColor(C_TEXT); textSize = 13f; setPadding(0, ctx.dp(12), 0, 0) }
         addView(levelLabel)
@@ -152,6 +160,7 @@ class PanelView(
     fun refresh() {
         seek.progress = (prefs.elo - 1350) / 50
         side.selected = if (prefs.whiteToMove) 0 else 1
+        brain.selected = prefs.brain
         updateLabels()
     }
 

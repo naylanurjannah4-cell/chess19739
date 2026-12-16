@@ -24,6 +24,11 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("speed", 2)
         set(v) = sp.edit().putInt("speed", v).apply()
 
+    /** 0 = Standard (Stockfish biasa), 1 = Fast Checkmate (menang secepat mungkin) */
+    var brain: Int
+        get() = sp.getInt("brain", 0)
+        set(v) = sp.edit().putInt("brain", v).apply()
+
     var arrows: Boolean
         get() = sp.getBoolean("arrows", true)
         set(v) = sp.edit().putBoolean("arrows", v).apply()
