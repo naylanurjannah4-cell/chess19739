@@ -94,7 +94,7 @@ object Look {
 
 /** Permukaan kaca: tinta gelap tipis + kilau lembut dari atas + bingkai cahaya tipis. */
 fun glassBg(radiusPx: Float, tint: Int = 0xA0121A24.toInt(), rim: Int = 0x55FFFFFF, sheenTop: Int = 0x30FFFFFF): Drawable {
-    val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(tint, (tint and 0x00FFFFFF) or 0x8A000000.toInt())).apply { cornerRadius = radiusPx }
+    val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(tint, (tint and 0x00FFFFFF) or ((((tint ushr 24) * 85) / 100) shl 24))).apply { cornerRadius = radiusPx }
     val sheen = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(sheenTop, 0x06FFFFFF)).apply { cornerRadius = radiusPx }
     val edge = GradientDrawable().apply { cornerRadius = radiusPx; setColor(0); setStroke(2, rim) }
     return LayerDrawable(arrayOf(base, sheen, edge))
