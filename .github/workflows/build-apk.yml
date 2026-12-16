@@ -55,7 +55,6 @@ jobs:
           disable-animations: true
           script: |
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell run-as com.enginechess sh -c 'mkdir -p shared_prefs && echo "<map><boolean name=\"volumeKeys\" value=\"true\"/><int name=\"brain\" value=\"1\"/></map>" > shared_prefs/engine_chess.xml' || echo "run-as gagal"
             adb push tools/testdata/f_083.png /sdcard/Download/board.png
             adb shell appops set com.enginechess SYSTEM_ALERT_WINDOW allow
             adb shell appops set com.enginechess PROJECT_MEDIA allow
@@ -64,7 +63,9 @@ jobs:
             sleep 3
             adb exec-out screencap -p > /home/runner/work/shot_login.png
             adb shell am force-stop com.enginechess
-            adb shell run-as com.enginechess sh -c 'echo "<map><boolean name=\"loggedIn\" value=\"true\"/><int name=\"brain\" value=\"1\"/></map>" > shared_prefs/engine_chess.xml'
+            adb push tools/ci_prefs.xml /data/local/tmp/ci_prefs.xml
+            adb shell run-as com.enginechess mkdir -p shared_prefs
+            adb shell run-as com.enginechess cp /data/local/tmp/ci_prefs.xml shared_prefs/engine_chess.xml
             adb shell am start -W -n com.enginechess/.ui.MainActivity
             sleep 3
             adb exec-out screencap -p > /home/runner/work/shot_home.png
