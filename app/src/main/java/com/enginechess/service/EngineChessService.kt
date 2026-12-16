@@ -117,6 +117,7 @@ class EngineChessService : Service() {
                 capturer = ScreenCapture(this, proj).also { c ->
                     c.onStopped = { Log.i("EngineChess", "capture permission ended"); shutdown() }
                 }
+                capturer?.start()
                 Log.i("EngineChess", "screen capture ready")
             } catch (e: Exception) {
                 Log.e("EngineChess", "projection failed", e)
@@ -178,6 +179,7 @@ class EngineChessService : Service() {
         super.onConfigurationChanged(newConfig)
         if (!uiVisible) return
         main.post {
+            capturer?.refresh()
             val s = screenSize()
             markerView?.let { mv ->
                 mv.clear()
@@ -390,13 +392,14 @@ class EngineChessService : Service() {
         panel?.setWin(-1f, "")
         panel?.setInfo("")
         status(if (calibrate) "Calibrating..." else "Capturing screen...")
+        val seq0 = capturer?.seq ?: 0L
         hideForCapture()
         main.postDelayed({
             val c = capturer
             if (c == null) { restoreAfterCapture(); busy = false; status("Screen capture is not active. Start again from the app."); return@postDelayed }
-            c.capture { px, w, h ->
+            c.capture(seq0 + 1) { px, w, h ->
                 restoreAfterCapture()
-                if (px == null) { busy = false; status("Could not capture the screen. Try again."); return@capture }
+                if (px == null) { busy = false; status("Could not capture the screen (no frame received). Tap Analyze again; if it keeps failing, stop and Start again."); return@capture }
                 vision.execute { if (calibrate) doCalibrate(px, w, h) else doAnalyze(px, w, h) }
             }
         }, 200)

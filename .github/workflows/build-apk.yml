@@ -80,14 +80,18 @@ jobs:
             adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/board.png -t image/png
             sleep 6
             adb shell am broadcast -a com.enginechess.DEBUG_ANALYZE
-            sleep 14
+            sleep 12
+            adb shell am broadcast -a com.enginechess.DEBUG_ANALYZE
+            sleep 8
+            adb shell am broadcast -a com.enginechess.DEBUG_ANALYZE
+            sleep 8
             adb exec-out screencap -p > /home/runner/work/shot_analyzed.png
             adb shell input tap 298 198
             sleep 2
             adb exec-out screencap -p > /home/runner/work/shot_after_close.png
             for f in panel after_min reopen analyzed after_close; do base64 -w 1200 /home/runner/work/shot_$f.png | sed "s/^/SHOT_$f:/"; done
             echo "=== 3. LOG ENGINECHESS ==="
-            adb logcat -d -s EngineChess:V | head -40
+            adb logcat -d -s EngineChess:V | head -60
             echo "=== 4. CRASH? ==="
             adb logcat -d | grep -E "FATAL EXCEPTION|Process: com.enginechess|Caused by: |at com.enginechess" | head -30
       - uses: actions/upload-artifact@v4
