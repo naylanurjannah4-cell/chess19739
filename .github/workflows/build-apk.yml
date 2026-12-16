@@ -69,6 +69,7 @@ jobs:
             adb shell am start -W -n com.enginechess/.ui.MainActivity
             sleep 3
             adb exec-out screencap -p > /home/runner/work/shot_home.png
+            adb shell am force-stop com.enginechess
             adb shell am start -W -n com.enginechess/.ui.MainActivity --ez auto_start true
             sleep 6
             echo "=== 1. MainActivity hidup? ==="
