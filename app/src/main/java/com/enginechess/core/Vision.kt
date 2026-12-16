@@ -317,7 +317,12 @@ object CellAnalyzer {
         // 2. warna latar = warna paling dominan di petak
         val cnt = IntArray(4096)
         val sr = LongArray(4096); val sg = LongArray(4096); val sb = LongArray(4096)
-        for (c in col32) {
+        // Hanya cincin tepi petak yang dihitung: bidak besar & gelap (raja/kuda hitam) bisa lebih luas
+        // dari latar, tetapi latar selalu menyentuh tepi petak. Ini mencegah siluet "terbalik".
+        for (idx in 0 until N * N) {
+            val yy = idx / N; val xx = idx % N
+            if (yy >= 3 && yy < N - 3 && xx >= 3 && xx < N - 3) continue
+            val c = col32[idx]
             val key = ((Px.r(c) shr 4) shl 8) or ((Px.g(c) shr 4) shl 4) or (Px.b(c) shr 4)
             cnt[key]++; sr[key] += Px.r(c).toLong(); sg[key] += Px.g(c).toLong(); sb[key] += Px.b(c).toLong()
         }
@@ -389,9 +394,15 @@ object CellAnalyzer {
         vals.sort()
         val fill = if (vals.isEmpty()) 0f else vals[vals.size / 2]
         // histogram kecerahan seluruh siluet (8 kotak), dipakai untuk menentukan warna bidak
+        // hanya bagian dalam (tanpa tepi yang bercampur dengan warna petak) supaya tak tergantung warna papan
+        // lubang yang tertutup (latar yang tampak di sela bidak) bukan bagian bidak: jangan dihitung
+        val core0 = erode(sil)
+        val core = BooleanArray(N * N) { core0[it] && (body[it] || Px.dist(col32[it], bgc) > 10) }
         val hist = FloatArray(8)
-        for (i in 0 until N * N) if (sil[i]) hist[(lum32[i].toInt() shr 5).coerceIn(0, 7)] = hist[(lum32[i].toInt() shr 5).coerceIn(0, 7)] + 1f
-        for (i in 0 until 8) hist[i] = hist[i] / area.toFloat()
+        var hn = 0
+        for (i in 0 until N * N) if (core[i]) { val b = (lum32[i].toInt() shr 5).coerceIn(0, 7); hist[b] = hist[b] + 1f; hn++ }
+        if (hn < 8) { hist.fill(0f); hn = 0; for (i in 0 until N * N) if (sil[i]) { val b = (lum32[i].toInt() shr 5).coerceIn(0, 7); hist[b] = hist[b] + 1f; hn++ } }
+        for (i in 0 until 8) hist[i] = hist[i] / maxOf(1, hn).toFloat()
         val med = run {
             val all = ArrayList<Float>()
             for (i in 0 until N * N) if (sil[i]) all.add(lum32[i])
@@ -417,6 +428,8 @@ class Sample(
     val type: Char, val sil: BooleanArray, val white: Boolean? = null, val hist: FloatArray? = null,
     val detail: BooleanArray? = null
 ) {
+    /** Nomor set bidak (tema) asal sampel ini; 0 untuk templat hasil kalibrasi sendiri. */
+    var group: Int = 0
     val rows: IntArray = Bits.pack(sil)
     val drows: IntArray? = detail?.let { Bits.pack(it) }
 }
@@ -428,6 +441,39 @@ class Match(val type: Char, val score: Float, val second: Char, val margin: Floa
 class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
 
     private val order = "PNBRQK"
+
+    val groupCount: Int = (samples.maxOfOrNull { it.group } ?: 0) + 1
+    private val byGroup: Array<TemplateSet?> = arrayOfNulls(groupCount)
+
+    /** Templat satu tema saja. */
+    fun only(g: Int): TemplateSet {
+        if (groupCount <= 1) return this
+        byGroup[g]?.let { return it }
+        val t = TemplateSet(samples.filter { it.group == g }, lumThreshold)
+        byGroup[g] = t
+        return t
+    }
+
+    /**
+     * Pilih tema bidak yang paling cocok dengan papan ini: jumlah skor kemiripan terbaik
+     * semua petak berisi, dihitung per tema. Dengan begitu bidak satu papan tidak dicampur antar tema.
+     */
+    fun pickGroup(cells: Array<Array<Cell>>): Int {
+        if (groupCount <= 1) return 0
+        val total = FloatArray(groupCount)
+        for (row in cells) for (cell in row) {
+            if (cell.area < CellAnalyzer.EMPTY_AREA) continue
+            val best = FloatArray(groupCount)
+            for (s in samples) {
+                val v = Bits.iou(cell.rows, s.rows)
+                if (v > best[s.group]) best[s.group] = v
+            }
+            for (g in 0 until groupCount) total[g] += best[g]
+        }
+        var b = 0
+        for (g in 1 until groupCount) if (total[g] > total[b]) b = g
+        return b
+    }
 
     fun match(c: Cell): Match {
         val best = FloatArray(6) { -1f }
@@ -495,7 +541,9 @@ class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
     fun serialize(): String {
         val sb = StringBuilder()
         sb.append("T ").append(lumThreshold).append('\n')
+        var lastGroup = 0
         for (s in samples) {
+            if (s.group != lastGroup) { sb.append("S\n"); lastGroup = s.group }
             sb.append(s.type)
             if (s.white != null) sb.append(if (s.white) 'w' else 'b')
             sb.append(' ')
@@ -531,7 +579,9 @@ class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
             if (lines.size < 7 || !lines[0].startsWith("T ")) return null
             val thr = lines[0].substring(2).trim().toFloatOrNull() ?: return null
             val out = ArrayList<Sample>()
+            var group = 0
             for (l in lines.drop(1)) {
+                if (l.trim() == "S") { group++; continue }
                 val parts = l.trim().split(' ')
                 if (parts.size !in 2..4 || parts[1].length * 4 != CellAnalyzer.N * CellAnalyzer.N) return null
                 val type = parts[0][0]
@@ -559,7 +609,7 @@ class TemplateSet(val samples: List<Sample>, val lumThreshold: Float) {
                         detail = unhex(extra) ?: return null
                     }
                 }
-                out.add(Sample(type, sil, if (hist != null) white else null, hist, detail))
+                out.add(Sample(type, sil, if (hist != null) white else null, hist, detail).also { it.group = group })
             }
             return TemplateSet(out, thr)
         }
@@ -618,10 +668,11 @@ object PositionReader {
     fun analyzeAll(px: IntArray, w: Int, h: Int, box: BoardBox): Array<Array<Cell>> =
         Array(8) { r -> Array(8) { c -> CellAnalyzer.analyze(px, w, h, box, r, c) } }
 
-    fun read(cells: Array<Array<Cell>>, box: BoardBox, t: TemplateSet, bottomWhite: Boolean): Reading {
+    fun read(cells: Array<Array<Cell>>, box: BoardBox, t0: TemplateSet, bottomWhite: Boolean): Reading {
         val squares = Array(8) { CharArray(8) { ' ' } }
         val alts = ArrayList<Alt>()
         var low = 0
+        val t = t0.only(t0.pickGroup(cells))
         for (r in 0 until 8) for (c in 0 until 8) {
             val cell = cells[r][c]
             if (cell.area < CellAnalyzer.EMPTY_AREA) continue

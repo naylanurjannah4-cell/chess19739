@@ -119,6 +119,17 @@ fun main(args: Array<String>) {
     check("win% mate = 100/0", PvLine(1, 1, null, 3, listOf("e2e4")).winPercent == 100f && PvLine(1, 1, null, -2, listOf("e2e4")).winPercent == 0f)
     check("uci parse mate", Uci.parseInfo("info depth 9 multipv 1 score mate -2 pv a1a2")?.mate == -2)
 
+    // templat bawaan (Chess.com + 41 set bidak Lichess) harus tetap membaca bingkai video dengan benar
+    run {
+        val dflt = TemplateSet.parse(File("../app/src/main/assets/templates_default.txt").readText())
+        check("default templates parse", dflt != null)
+        if (dflt != null) for ((f, exp) in listOf("f_074" to start, "f_080" to f80, "f_083" to f83, "lichess83" to f83, "blue83" to f83, "noisy83" to f83)) {
+            if (!File("$dir/$f.png").exists()) continue
+            val r = readFen("$dir/$f.png", dflt)
+            check("default templates frame $f", r != null && r.first == exp, r?.first ?: "no board")
+        }
+    }
+
     // Fast Checkmate
     val scholar = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
     val ps = FastCheckmate.parseFen(scholar)!!

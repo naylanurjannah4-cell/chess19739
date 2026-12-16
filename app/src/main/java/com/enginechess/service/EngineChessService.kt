@@ -49,7 +49,7 @@ class EngineChessService : AccessibilityService() {
     companion object {
         @Volatile var instance: EngineChessService? = null
         const val USER_TEMPLATES = "templates_user.txt"
-        const val DEFAULT_TEMPLATES = "templates_chesscom.txt"
+        const val DEFAULT_TEMPLATES = "templates_default.txt"
     }
 
     private val main = Handler(Looper.getMainLooper())

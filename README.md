@@ -115,3 +115,13 @@ Cara kerja: Stockfish mencari 6 kandidat (MultiPV, kekuatan penuh). Mat paksa te
 (evaluasi tidak turun lebih dari 0,8-1,5 pion dari terbaik, dan tidak pernah memilih langkah yang membuat posisi kalah) diurutkan ulang
 dengan bonus skak beruntun, tangkapan, dan tekanan ke petak di sekitar raja lawan (variasi dimainkan di papan). Level Elo diabaikan.
 Kode: `core/FastCheckmate.kt` (dites di `tools/CoreSelfTest.kt`).
+
+## Deteksi banyak tema bidak (v1.3)
+Templat bawaan sekarang berisi bidak Chess.com (dari video) + **41 set bidak Lichess** (cburnett, merida, alpha, companion, california, cardinal, celtic,
+chessnut, fantasy, gioco, governor, kosal, leipzig, maestro, mpchess, pixel, reillycraig, staunty, tatiana, anarcandy, dubrovny, letter, shapes, dan lain-lain).
+Aplikasi memilih otomatis tema yang paling cocok dengan papan di layar (satu tema per papan, tidak dicampur), lalu membaca bidak.
+Perbaikan lain: siluet bidak gelap besar (raja/kuda hitam) tidak lagi "terbalik" saat warna papan berbeda; warna bidak dihitung dari bagian dalam saja.
+Hasil uji dengan 41 tema x 5 warna papan (brown, green, blue, purple, gray): 444 dari 451 posisi terbaca persis. Sisa kesalahan: bidak putih yang
+nyaris sewarna dengan petak terang (mis. tema pirouetti di papan biru).
+Tema di luar daftar (mis. tema 3D/kaca Chess.com selain default): jalankan **Calibrate** pada posisi awal, templat pribadi diprioritaskan.
+Alat pembuat templat: `tools/theme_gen.py` (render) + `tools/ThemeTool.kt` (gen/eval).
