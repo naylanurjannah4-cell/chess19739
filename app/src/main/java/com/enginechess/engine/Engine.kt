@@ -109,7 +109,7 @@ object Engine {
             try {
                 val limited = !fastCheckmate && elo < 2850
                 val multi = if (fastCheckmate) 6 else 3
-                val moveTime = if (fastCheckmate) maxOf(speed.maxMs, 1500) else speed.maxMs
+                val moveTime = if (fastCheckmate) maxOf(speed.maxMs, 2500) else speed.maxMs
                 if (needNewGame) { NativeStockfish.nativeSend("ucinewgame"); needNewGame = false }
                 NativeStockfish.nativeSend("setoption name UCI_LimitStrength value $limited")
                 if (limited) NativeStockfish.nativeSend("setoption name UCI_Elo value ${elo.coerceIn(1350, 2850)}")

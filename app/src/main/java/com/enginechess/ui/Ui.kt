@@ -1,7 +1,9 @@
 package com.enginechess.ui
 
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
@@ -80,4 +82,27 @@ class DragTouch(
         }
         return true
     }
+}
+
+
+/** Gaya tampilan: true = "Liquid Glass" (kaca buram transparan), false = gelap polos. */
+object Look { @Volatile var glass = true }
+
+/** Permukaan kaca: tinta gelap tipis + kilau lembut dari atas + bingkai cahaya tipis. */
+fun glassBg(radiusPx: Float, tint: Int = 0xA0121A24.toInt(), rim: Int = 0x55FFFFFF, sheenTop: Int = 0x30FFFFFF): Drawable {
+    val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(tint, (tint and 0x00FFFFFF) or 0x8A000000.toInt())).apply { cornerRadius = radiusPx }
+    val sheen = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(sheenTop, 0x06FFFFFF)).apply { cornerRadius = radiusPx }
+    val edge = GradientDrawable().apply { cornerRadius = radiusPx; setColor(0); setStroke(2, rim) }
+    return LayerDrawable(arrayOf(base, sheen, edge))
+}
+
+fun cardBg(r: Float): Drawable = if (Look.glass) glassBg(r) else roundBg(C_CARD, r, C_BORDER, 1)
+
+fun panelBg(r: Float): Drawable = if (Look.glass) glassBg(r, 0xB00C121A.toInt(), 0x66FFFFFF, 0x38FFFFFF) else roundBg(0xF2101419.toInt(), r, C_BORDER, 1)
+
+fun btnBg(r: Float, on: Boolean = false): Drawable = when {
+    Look.glass && on -> glassBg(r, 0x6629D69B, 0xAA3DDC97.toInt(), 0x30FFFFFF)
+    Look.glass -> glassBg(r, 0x40FFFFFF, 0x40FFFFFF, 0x20FFFFFF)
+    on -> roundBg(0xFF15251E.toInt(), r, 0xFF24523F.toInt(), 1)
+    else -> roundBg(C_BTN, r, C_BORDER, 1)
 }

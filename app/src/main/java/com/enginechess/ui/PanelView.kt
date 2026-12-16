@@ -47,7 +47,7 @@ class PanelView(
 
     init {
         orientation = VERTICAL
-        background = roundBg(0xF2101419.toInt(), ctx.dpf(24f), C_BORDER, 1)
+        background = panelBg(ctx.dpf(26f))
         setPadding(ctx.dp(14), ctx.dp(12), ctx.dp(14), ctx.dp(14))
 
         // Kepala
@@ -91,7 +91,7 @@ class PanelView(
             text = "BRAIN"; setTextColor(C_DIM); textSize = 10f; typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.1f; setPadding(0, ctx.dp(12), 0, ctx.dp(6))
         })
-        brain = Segmented(ctx, listOf("Standard", "Fast Checkmate"), prefs.brain) { prefs.brain = it }
+        brain = Segmented(ctx, listOf("Standard", "Fast Mode"), prefs.brain) { prefs.brain = it }
         addView(brain, LayoutParams(LayoutParams.MATCH_PARENT, ctx.dp(42)))
 
         levelLabel.apply { setTextColor(C_TEXT); textSize = 13f; setPadding(0, ctx.dp(12), 0, 0) }

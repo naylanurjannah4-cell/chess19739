@@ -36,6 +36,7 @@ import com.enginechess.engine.Engine
 import com.enginechess.engine.Speed
 import com.enginechess.ui.AreaPickerView
 import com.enginechess.ui.DragTouch
+import com.enginechess.ui.Look
 import com.enginechess.ui.MainActivity
 import com.enginechess.ui.MarkerView
 import com.enginechess.ui.PanelView
@@ -99,6 +100,7 @@ class EngineChessService : Service() {
         instance = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = Prefs(this)
+        Look.glass = prefs.glass
         posX = dp(12)
         posY = dp(140)
         Log.i("EngineChess", "service created")
@@ -264,6 +266,11 @@ class EngineChessService : Service() {
         val lp = overlayParams(dp(320), WindowManager.LayoutParams.WRAP_CONTENT, true).apply {
             flags = flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
             x = posX; y = posY
+            // Liquid Glass: kaburkan isi di belakang jendela panel (Android 12+ bila perangkat mengizinkan)
+            if (Look.glass && Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled) {
+                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                blurBehindRadius = dp(28)
+            }
         }
         panel = p; panelParams = lp
         wm.addView(p, lp)
@@ -545,9 +552,10 @@ class EngineChessService : Service() {
             else -> ""
         }
         val extra = if (notes.isEmpty()) "" else "  (${notes.joinToString(", ")})"
-        status("Best: ${m.substring(0, 2)} \u2192 ${m.substring(2, 4)}$promo$extra")
+        val mateTag = if (best.mate != null && best.mate > 0) "  \u2022  MATE IN ${best.mate}" else ""
+        status("Best: ${m.substring(0, 2)} \u2192 ${m.substring(2, 4)}$promo$mateTag$extra")
         val secs = "%.1f".format(res.elapsedMs / 1000f)
-        val brainTag = if (prefs.brain == 1) "Fast Checkmate  \u2022  " else ""
+        val brainTag = if (prefs.brain == 1) "Fast Mode  \u2022  " else ""
         val info = brainTag + "depth ${res.depth}  \u2022  $evalText  \u2022  ${secs}s" + if (res.stoppedEarly) "  \u2022  stable" else ""
         panel?.setInfo(info)
         panel?.setWin(bestPct, "${bestPct.toInt()}%  ${if (whiteToMove) "White" else "Black"} to move")

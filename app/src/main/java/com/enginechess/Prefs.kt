@@ -45,6 +45,22 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("showPercent", true)
         set(v) = sp.edit().putBoolean("showPercent", v).apply()
 
+    var glass: Boolean
+        get() = sp.getBoolean("glass", true)
+        set(v) = sp.edit().putBoolean("glass", v).apply()
+
+    var loggedIn: Boolean
+        get() = sp.getBoolean("loggedIn", false)
+        set(v) = sp.edit().putBoolean("loggedIn", v).apply()
+
+    var loginFails: Int
+        get() = sp.getInt("loginFails", 0)
+        set(v) = sp.edit().putInt("loginFails", v).apply()
+
+    var lockUntil: Long
+        get() = sp.getLong("lockUntil", 0L)
+        set(v) = sp.edit().putLong("lockUntil", v).apply()
+
     var volumeKeys: Boolean
         get() = sp.getBoolean("volumeKeys", false)
         set(v) = sp.edit().putBoolean("volumeKeys", v).apply()

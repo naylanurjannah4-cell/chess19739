@@ -130,6 +130,11 @@ fun main(args: Array<String>) {
         }
     }
 
+    // Login: hanya hash yang ada di kode; uji penolakan (penerimaan kredensial asli diuji manual, di luar repo)
+    check("auth reject empty", !Auth.check("", ""))
+    check("auth reject wrong", !Auth.check("A16", "salah") && !Auth.check("admin", "admin"))
+    check("auth hash stable", Auth.hash("u", "p") == Auth.hash("u", "p") && Auth.hash("u", "p") != Auth.hash("u", "q"))
+
     // Fast Checkmate
     val scholar = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
     val ps = FastCheckmate.parseFen(scholar)!!

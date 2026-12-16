@@ -41,6 +41,15 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        Look.glass = prefs.glass
+        // Halaman login dulu. Build debug dengan auto_start (tes otomatis) melewatinya.
+        val debugBypass = intent?.getBooleanExtra("auto_start", false) == true &&
+            applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (!prefs.loggedIn && !debugBypass) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
         window.statusBarColor = C_BG
         window.navigationBarColor = C_BG
 
@@ -49,10 +58,14 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(20), dp(16), dp(28))
         }
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(C_BG)
+            setBackgroundColor(if (Look.glass) 0 else C_BG)
             addView(root)
         }
-        setContentView(scroll)
+        val frame = android.widget.FrameLayout(this)
+        if (Look.glass) frame.addView(Backdrop(this), android.widget.FrameLayout.LayoutParams(-1, -1))
+        else frame.setBackgroundColor(C_BG)
+        frame.addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
+        setContentView(frame)
         build()
     }
 
@@ -60,6 +73,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (!::startBtn.isInitialized) return
         updateStart()
         refreshLast()
         // hanya build debug: tes otomatis (adb) bisa memulai tanpa mengetuk layar
@@ -81,7 +95,7 @@ class MainActivity : Activity() {
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = roundBg(C_CARD, dpf(22f), C_BORDER, 1)
+        background = cardBg(dpf(24f))
         setPadding(dp(16), dp(14), dp(16), dp(16))
         root.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
     }
@@ -142,9 +156,9 @@ class MainActivity : Activity() {
         }
 
         label(c1, "BRAIN")
-        segmented(c1, listOf("Standard", "Fast Checkmate"), { prefs.brain }) { prefs.brain = it }
+        segmented(c1, listOf("Standard", "Fast Mode"), { prefs.brain }) { prefs.brain = it }
         c1.addView(TextView(this).apply {
-            text = "Fast Checkmate: goal is to win quickly. Shortest forced mate first; otherwise the safe move that keeps checking, capturing and pressuring the enemy king. Plays at full strength (ignores Player level)."
+            text = "Fast Mode: checkmate speed. The goal is to mate as fast as possible: the shortest forced mate first; otherwise the safe move that keeps checking, capturing and pressuring the enemy king. Full strength (ignores Player level)."
             setTextColor(C_DIM); textSize = 12f
             setPadding(0, dp(6), 0, 0)
         })
@@ -174,7 +188,7 @@ class MainActivity : Activity() {
         c1.addView(TextView(this).apply {
             text = "Stockfish 11  —  bundled, runs on your phone (offline)"
             setTextColor(C_TEXT); textSize = 14f
-            background = roundBg(C_BTN, dpf(14f), C_BORDER, 1)
+            background = btnBg(dpf(14f))
             setPadding(dp(14), dp(12), dp(14), dp(12))
         })
         c1.addView(TextView(this).apply {
@@ -197,6 +211,19 @@ class MainActivity : Activity() {
         segmented(c2, listOf("Green / Yellow / Red", "Blue / Orange / Purple"), { prefs.palette }) { prefs.palette = it }
 
         switchRow(c2, "Show percentages", "a number on each marker", { prefs.showPercent }) { prefs.showPercent = it }
+
+        // --- tampilan & akun
+        val c3 = card()
+        label(c3, "APPEARANCE")
+        switchRow(c3, "Liquid Glass", "frosted, blurred look (applies right away)", { prefs.glass }) {
+            prefs.glass = it; Look.glass = it; recreate()
+        }
+        c3.addView(WideButton(this, Icons.Icon.CLOSE, "Log out", false) {
+            EngineChessService.instance?.shutdown()
+            prefs.loggedIn = false
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         // --- Start
         startBtn = WideButton(this, Icons.Icon.PLAY, "Start", true) { onStartClicked() }

@@ -32,7 +32,7 @@ class IconButton(ctx: Context, icon: Icons.Icon, boxDp: Int = 40, iconDp: Int = 
 
     init {
         addView(iv, LayoutParams(ctx.dp(iconDp), ctx.dp(iconDp), Gravity.CENTER))
-        background = roundBg(C_BTN, ctx.dpf(12f), C_BORDER, 1)
+        background = btnBg(ctx.dpf(12f))
         isClickable = true
         setOnClickListener { onClick() }
         minimumWidth = ctx.dp(boxDp)
@@ -55,7 +55,7 @@ class ActionButton(ctx: Context, icon: Icons.Icon, label: String, onClick: () ->
         orientation = VERTICAL
         gravity = Gravity.CENTER
         setPadding(0, ctx.dp(10), 0, ctx.dp(9))
-        background = roundBg(C_BTN, ctx.dpf(14f), C_BORDER, 1)
+        background = btnBg(ctx.dpf(14f))
         isClickable = true
         setOnClickListener { onClick() }
         addView(iv, LayoutParams(ctx.dp(20), ctx.dp(20)))
@@ -71,7 +71,7 @@ class ActionButton(ctx: Context, icon: Icons.Icon, label: String, onClick: () ->
         active = on
         iv.set(iv.icon, if (on) C_ACCENT else C_TEXT)
         tv.setTextColor(if (on) C_ACCENT else C_DIM)
-        background = roundBg(if (on) 0xFF15251E.toInt() else C_BTN, context.dpf(14f), if (on) 0xFF24523F.toInt() else C_BORDER, 1)
+        background = btnBg(context.dpf(14f), on)
     }
 
     fun setIcon(icon: Icons.Icon) = iv.set(icon, if (active) C_ACCENT else C_TEXT)
@@ -93,7 +93,7 @@ class WideButton(ctx: Context, icon: Icons.Icon, label: String, primary: Boolean
         gravity = Gravity.CENTER
         setPadding(ctx.dp(16), ctx.dp(13), ctx.dp(16), ctx.dp(13))
         background = if (primary) gradientBg(C_ACCENT, C_ACCENT2, ctx.dpf(16f))
-        else roundBg(C_BTN, ctx.dpf(16f), C_BORDER, 1)
+        else btnBg(ctx.dpf(16f))
         isClickable = true
         setOnClickListener { onClick() }
         addView(iv, LayoutParams(ctx.dp(20), ctx.dp(20)))
@@ -118,8 +118,8 @@ class Segmented(ctx: Context, private val options: List<String>, selected: Int, 
     var selected: Int = selected
         set(v) { field = v; invalidate() }
 
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_BTN }
-    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_BORDER; style = Paint.Style.STROKE; strokeWidth = 2f }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (Look.glass) 0x30000000 else C_BTN }
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (Look.glass) 0x44FFFFFF else C_BORDER; style = Paint.Style.STROKE; strokeWidth = 2f }
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_ACCENT }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD; textSize = ctx.sp(13f)
@@ -178,7 +178,7 @@ class Toggle(ctx: Context, checked: Boolean, private val onChange: (Boolean) -> 
         val wd = width.toFloat()
         r.set(0f, 0f, wd, h)
         p.style = Paint.Style.FILL
-        p.color = if (checked) C_ACCENT else C_BTN
+        p.color = if (checked) C_ACCENT else if (Look.glass) 0x33FFFFFF else C_BTN
         c.drawRoundRect(r, h / 2, h / 2, p)
         if (!checked) {
             p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = C_BORDER
@@ -256,5 +256,26 @@ class LogoView(ctx: Context, private val sizeDp: Int = 32) : View(ctx) {
         c.drawRoundRect(RectF(0f, 0f, s, s), s * 0.3f, s * 0.3f, p)
         p.shader = null
         PieceArt.draw(c, 'N', true, s * 0.12f, s * 0.1f, s * 0.8f, p)
+    }
+}
+
+
+/** Latar kaca cair: gelap dengan bola cahaya warna-warni yang lembut (diblur lewat gradien radial). */
+class Backdrop(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        p.shader = null
+        p.color = 0xFF070A10.toInt()
+        c.drawRect(0f, 0f, w, h, p)
+        fun orb(cx: Float, cy: Float, r: Float, col: Int) {
+            p.shader = android.graphics.RadialGradient(cx, cy, r, intArrayOf(col, col and 0x00FFFFFF), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, p)
+        }
+        orb(w * 0.15f, h * 0.10f, w * 0.95f, 0x663DDC97)
+        orb(w * 0.95f, h * 0.38f, w * 0.85f, 0x553A6BFF)
+        orb(w * 0.10f, h * 0.70f, w * 0.90f, 0x55A855F7)
+        orb(w * 0.85f, h * 0.95f, w * 0.80f, 0x4422D3EE)
+        p.shader = null
     }
 }
